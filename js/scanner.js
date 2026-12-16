@@ -6,6 +6,11 @@ export class CardScanner {
     this.onPlayToTable = onPlayToTable;
     this.stream = null;
     this.worker = null;
+    this.aiWorker = null;
+    this.aiPending = new Map();
+    this.aiRequestCounter = 0;
+    this.aiLoadedKey = '';
+    this.aiLoading = false;
     this.video = document.getElementById('scanner-video');
     this.canvas = document.getElementById('scanner-canvas');
     this.statusEl = document.getElementById('scanner-status');
@@ -17,7 +22,6 @@ export class CardScanner {
   }
 
   bindUI() {
-    try { localStorage.removeItem('inside_arena_gemini_key'); } catch { /* Storage may be unavailable. */ }
     this.btnStart.addEventListener('click', () => this.startCamera());
     this.btnStop.addEventListener('click', () => this.stopCamera());
     this.btnScan.addEventListener('click', () => this.scanFrame());
@@ -30,6 +34,147 @@ export class CardScanner {
       event.preventDefault();
       this.searchNameManually();
     });
+    document.getElementById('btn-load-local-model')?.addEventListener('click', () => this.loadLocalModel());
+    document.getElementById('btn-unload-local-model')?.addEventListener('click', () => this.unloadLocalModel());
+    document.getElementById('scanner-ai-model')?.addEventListener('change', () => this.refreshAiWeights());
+    document.querySelector('.scanner-local-ai')?.addEventListener('toggle', (event) => {
+      if (event.currentTarget.open) this.refreshAiWeights();
+    });
+  }
+
+  ensureAiWorker() {
+    if (this.aiWorker) return this.aiWorker;
+    const worker = new Worker(new URL('./local-ai-worker.js', import.meta.url), { type: 'module' });
+    worker.addEventListener('message', ({ data }) => {
+      const request = this.aiPending.get(data.requestId);
+      if (!request) return;
+      if (data.type === 'progress') {
+        request.onProgress?.(data.progress);
+        return;
+      }
+      this.aiPending.delete(data.requestId);
+      if (data.type === 'request-error') request.reject(new Error(data.error));
+      else request.resolve(data);
+    });
+    worker.addEventListener('error', (event) => {
+      const error = new Error(event.message || 'Falló el trabajador de IA local.');
+      for (const request of this.aiPending.values()) request.reject(error);
+      this.aiPending.clear();
+      this.aiWorker = null;
+      this.aiLoadedKey = '';
+    });
+    this.aiWorker = worker;
+    return worker;
+  }
+
+  requestAiWorker(type, payload = {}, transfer = [], onProgress) {
+    const worker = this.ensureAiWorker();
+    const requestId = `local-ai-${++this.aiRequestCounter}`;
+    return new Promise((resolve, reject) => {
+      this.aiPending.set(requestId, { resolve, reject, onProgress });
+      try {
+        worker.postMessage({ type, requestId, ...payload }, transfer);
+      } catch (error) {
+        this.aiPending.delete(requestId);
+        reject(error);
+      }
+    });
+  }
+
+  async refreshAiWeights() {
+    const modelSelect = document.getElementById('scanner-ai-model');
+    const weightSelect = document.getElementById('scanner-ai-weight');
+    const status = document.getElementById('scanner-ai-status');
+    if (!modelSelect || !weightSelect) return;
+    weightSelect.disabled = true;
+    status.textContent = 'Consultando pesos disponibles…';
+    try {
+      const { dtypes: available } = await this.requestAiWorker('list-dtypes', { modelId: modelSelect.value });
+      const preference = ['q4', 'q8', 'fp16', 'fp32', 'int8', 'uint8', 'bnb4', 'q4f16'];
+      const weights = preference.filter((weight) => available.includes(weight));
+      weightSelect.replaceChildren();
+      if (!weights.length) {
+        weightSelect.add(new Option('Sin pesos compatibles', ''));
+        status.textContent = 'No encontré pesos ONNX compatibles para este modelo.';
+        return;
+      }
+      const labels = {
+        q4: 'Q4 · liviano',
+        q8: 'Q8 · equilibrado',
+        fp16: 'FP16 · más preciso',
+        fp32: 'FP32 · más pesado',
+        int8: 'INT8',
+        uint8: 'UINT8',
+        bnb4: 'BNB4',
+        q4f16: 'Q4F16',
+      };
+      for (const weight of weights) {
+        const option = new Option(labels[weight] || weight.toUpperCase(), weight);
+        weightSelect.add(option);
+      }
+      weightSelect.value = weights[0];
+      weightSelect.disabled = false;
+      status.textContent = 'Elegí el peso y tocá Cargar modelo. Se guardará en la caché del navegador.';
+    } catch (error) {
+      weightSelect.replaceChildren(new Option('No se pudieron consultar los pesos', ''));
+      status.textContent = `No pude consultar modelos: ${error.message}`;
+    }
+  }
+
+  async loadLocalModel() {
+    if (this.aiLoading) return;
+    const modelId = document.getElementById('scanner-ai-model').value;
+    const weightSelect = document.getElementById('scanner-ai-weight');
+    const button = document.getElementById('btn-load-local-model');
+    const status = document.getElementById('scanner-ai-status');
+    if (!weightSelect.value) {
+      await this.refreshAiWeights();
+      if (!weightSelect.value) return;
+    }
+    const selectedDtype = document.getElementById('scanner-ai-weight').value;
+    const key = `${modelId}:${selectedDtype}`;
+    if (this.aiLoadedKey === key) {
+      status.textContent = 'Este modelo y peso ya están cargados.';
+      return;
+    }
+    this.aiLoading = true;
+    button.disabled = true;
+    document.getElementById('btn-unload-local-model').disabled = true;
+    status.textContent = 'Preparando IA local… La primera descarga puede tardar.';
+    try {
+      const ready = await this.requestAiWorker('load-model', { modelId, dtype: selectedDtype }, [], (event) => {
+        if (event.status === 'progress' && Number.isFinite(event.progress)) {
+          status.textContent = `Descargando ${event.file || 'modelo'}… ${Math.round(event.progress)}%`;
+        } else if (event.status) {
+          status.textContent = `Cargando ${event.file || 'componentes del modelo'}…`;
+        }
+      });
+      this.aiLoadedKey = key;
+      status.textContent = `Listo: ${modelId.split('/').pop()} · ${selectedDtype.toUpperCase()} · ${ready.device}. Activá IA local para escanear.`;
+    } catch (error) {
+      this.aiLoadedKey = '';
+      status.textContent = `No se pudo cargar el modelo: ${error.message}`;
+    } finally {
+      this.aiLoading = false;
+      button.disabled = false;
+      document.getElementById('btn-unload-local-model').disabled = false;
+    }
+  }
+
+  async unloadLocalModel() {
+    const status = document.getElementById('scanner-ai-status');
+    if (this.aiLoading) return;
+    if (!this.aiWorker) {
+      status.textContent = 'No hay un modelo local cargado.';
+      return;
+    }
+    try {
+      await this.requestAiWorker('unload-model');
+      this.aiLoadedKey = '';
+      status.textContent = 'Modelo descargado de la memoria. Los pesos siguen en caché para la próxima vez.';
+    } catch (error) {
+      status.textContent = `No se pudo liberar el modelo: ${error.message}`;
+    }
   }
 
   async startCamera() {
@@ -64,8 +209,9 @@ export class CardScanner {
   }
 
   async scanFrame() {
-    if (!this.stream || !window.Tesseract) {
-      this.statusEl.textContent = 'Activá la cámara y verificá que haya conexión para cargar el OCR.';
+    const useLocalAi = document.getElementById('scanner-ai-enabled')?.checked;
+    if (!this.stream || (!window.Tesseract && !useLocalAi)) {
+      this.statusEl.textContent = 'Activá la cámara y cargá Tesseract o el modelo local para escanear.';
       return;
     }
     const width = this.video.videoWidth;
@@ -89,7 +235,8 @@ export class CardScanner {
   }
 
   async scanImageFile(file) {
-    if (!window.Tesseract) {
+    const useLocalAi = document.getElementById('scanner-ai-enabled')?.checked;
+    if (!window.Tesseract && !useLocalAi) {
       this.statusEl.textContent = 'OCR no disponible. Verificá tu conexión e intentá de nuevo.';
       return;
     }
@@ -151,7 +298,7 @@ export class CardScanner {
   }
 
   makeOcrVariants(source) {
-    const scale = Math.min(4, Math.max(2, 1200 / Math.max(source.width, source.height)));
+    const scale = Math.min(3, Math.max(1, 1800 / Math.max(source.width, source.height)));
     const enlarged = this.createCanvas(source.width * scale, source.height * scale);
     const ctx = enlarged.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true;
@@ -171,18 +318,42 @@ export class CardScanner {
       max = Math.max(max, luma);
     }
     const range = Math.max(1, max - min);
+    const histogram = new Uint32Array(256);
     for (let i = 0; i < data.length; i += 4) {
       const value = Math.max(0, Math.min(255, ((data[i] - min) * 255) / range));
       data[i] = data[i + 1] = data[i + 2] = value;
+      histogram[Math.round(value)] += 1;
     }
     ctx.putImageData(pixels, 0, 0);
+
+    const totalPixels = enlarged.width * enlarged.height;
+    let weightedTotal = 0;
+    for (let i = 0; i < histogram.length; i++) weightedTotal += i * histogram[i];
+    let backgroundWeight = 0;
+    let backgroundSum = 0;
+    let thresholdValue = 155;
+    let bestVariance = 0;
+    for (let i = 0; i < histogram.length; i++) {
+      backgroundWeight += histogram[i];
+      if (!backgroundWeight) continue;
+      const foregroundWeight = totalPixels - backgroundWeight;
+      if (!foregroundWeight) break;
+      backgroundSum += i * histogram[i];
+      const meanBackground = backgroundSum / backgroundWeight;
+      const meanForeground = (weightedTotal - backgroundSum) / foregroundWeight;
+      const variance = backgroundWeight * foregroundWeight * (meanBackground - meanForeground) ** 2;
+      if (variance > bestVariance) {
+        bestVariance = variance;
+        thresholdValue = i;
+      }
+    }
 
     const threshold = this.createCanvas(enlarged.width, enlarged.height);
     const thresholdCtx = threshold.getContext('2d', { willReadFrequently: true });
     thresholdCtx.drawImage(enlarged, 0, 0);
     const thresholdData = thresholdCtx.getImageData(0, 0, threshold.width, threshold.height);
     for (let i = 0; i < thresholdData.data.length; i += 4) {
-      const value = thresholdData.data[i] > 155 ? 255 : 0;
+      const value = thresholdData.data[i] > thresholdValue ? 255 : 0;
       thresholdData.data[i] = thresholdData.data[i + 1] = thresholdData.data[i + 2] = value;
     }
     thresholdCtx.putImageData(thresholdData, 0, 0);
@@ -217,21 +388,41 @@ export class CardScanner {
   }
 
   async processCrops(crops) {
-    if (!window.Tesseract) {
+    const useLocalAi = document.getElementById('scanner-ai-enabled')?.checked;
+    const selectedKey = `${document.getElementById('scanner-ai-model')?.value}:${document.getElementById('scanner-ai-weight')?.value}`;
+    if (useLocalAi && (!this.aiWorker || this.aiLoadedKey !== selectedKey)) {
+      this.statusEl.textContent = 'La IA local está activada; cargá el modelo y sus pesos antes de escanear.';
+      document.querySelector('.scanner-local-ai').open = true;
+      return;
+    }
+    if (!window.Tesseract && !useLocalAi) {
       this.statusEl.textContent = 'OCR no disponible. Verificá tu conexión e intentá de nuevo.';
       return;
     }
     this.btnScan.disabled = true;
     const readings = [];
     try {
-      const worker = await this.getOcrWorker();
+      const worker = window.Tesseract ? await this.getOcrWorker() : null;
       for (let cropIndex = 0; cropIndex < crops.length; cropIndex++) {
         const variants = this.makeOcrVariants(crops[cropIndex]);
-        for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
-          this.statusEl.textContent = `Procesando recorte ${cropIndex + 1}/${crops.length}, versión ${variantIndex + 1}/${variants.length}…`;
-          const result = await worker.recognize(variants[variantIndex]);
-          const text = result.data?.text || '';
-          if (text.trim()) readings.push({ text, confidence: Number(result.data?.confidence) || 0 });
+        if (worker) {
+          for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
+            this.statusEl.textContent = `OCR clásico · recorte ${cropIndex + 1}/${crops.length}, versión ${variantIndex + 1}/${variants.length}…`;
+            const result = await worker.recognize(variants[variantIndex]);
+            const text = result.data?.text || '';
+            if (text.trim()) readings.push({ text, confidence: Number(result.data?.confidence) || 0, source: 'Tesseract' });
+          }
+        }
+        if (useLocalAi && this.aiWorker) {
+          try {
+            document.getElementById('scanner-ai-status').textContent = `IA local leyendo recorte ${cropIndex + 1}/${crops.length}…`;
+            const image = await new Promise((resolve, reject) => crops[cropIndex].toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo preparar el recorte')), 'image/png'));
+            const output = await this.requestAiWorker('recognize', { image });
+            const text = output.text || '';
+            if (text.trim()) readings.push({ text, confidence: 85, source: 'TrOCR' });
+          } catch (error) {
+            document.getElementById('scanner-ai-status').textContent = `Falló la inferencia local: ${error.message}`;
+          }
         }
       }
       await this.resolveReadings(readings);
@@ -254,17 +445,32 @@ export class CardScanner {
     const candidates = new Map();
     for (const reading of readings) {
       const lines = reading.text.split(/\r?\n/).map((line) => this.cleanOcrText(line)).filter((line) => line.length >= 3);
-      const options = [...lines.slice(0, 3), lines.slice(0, 2).join(' ')];
+      const compact = lines.map((line) => line.replace(/\s+/g, ' '));
+      const options = [...compact.slice(0, 2), compact.slice(0, 2).join(' ')];
       for (const text of options) {
         const normalized = text.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (normalized.length < 3) continue;
         const existing = candidates.get(normalized);
         if (!existing || existing.confidence < reading.confidence) {
-          candidates.set(normalized, { text, confidence: reading.confidence });
+          candidates.set(normalized, { text, confidence: reading.confidence, source: reading.source || 'OCR' });
         }
       }
     }
-    return [...candidates.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 4);
+    const sorted = [...candidates.values()]
+      .filter((candidate) => candidate.text.split(/\s+/).length <= 6)
+      .sort((a, b) => b.confidence - a.confidence);
+    const diverse = [];
+    const sources = new Set();
+    for (const candidate of sorted) {
+      if (sources.has(candidate.source)) continue;
+      diverse.push(candidate);
+      sources.add(candidate.source);
+    }
+    for (const candidate of sorted) {
+      if (!diverse.includes(candidate)) diverse.push(candidate);
+      if (diverse.length >= 6) break;
+    }
+    return diverse.slice(0, 6);
   }
 
   similarity(left, right) {
@@ -292,17 +498,25 @@ export class CardScanner {
       return;
     }
 
-    this.statusEl.textContent = `OCR: “${nameCandidates[0].text}”. Buscando coincidencias…`;
+    this.statusEl.textContent = `Texto leído: “${nameCandidates[0].text}”. Buscando nombres parecidos…`;
     const matches = new Map();
     for (const candidate of nameCandidates.slice(0, 3)) {
-      let suggestions = await suggestCardNames(candidate.text);
+      let suggestions = [];
+      try {
+        suggestions = await suggestCardNames(candidate.text);
+      } catch (error) {
+        this.statusEl.textContent = `No se pudo consultar Scryfall: ${error.message}. Probá el buscador manual.`;
+        return;
+      }
       if (!suggestions.length) {
-        const fuzzyCard = await fetchCardByName(candidate.text);
+        let fuzzyCard = null;
+        try { fuzzyCard = await fetchCardByName(candidate.text); } catch { /* Try other OCR candidates. */ }
         if (fuzzyCard) suggestions = [fuzzyCard.name];
       }
       for (const name of suggestions) {
         const score = this.similarity(candidate.text, name);
-        if (!matches.has(name) || matches.get(name).score < score) matches.set(name, { name, score, source: candidate.text });
+        const existing = matches.get(name);
+        if (!existing || existing.score < score) matches.set(name, { name, score, source: candidate.text });
       }
     }
     const sortedMatches = [...matches.values()].sort((a, b) => b.score - a.score);
@@ -312,7 +526,8 @@ export class CardScanner {
       this.statusEl.textContent = 'No encontré una sugerencia clara. Podés corregir el nombre manualmente.';
       return;
     }
-    this.statusEl.textContent = `Leí “${nameCandidates[0].text}”. Elegí la coincidencia correcta.`;
+    plausible.sort((a, b) => b.score - a.score);
+    this.statusEl.textContent = `Texto: “${nameCandidates[0].text}”${nameCandidates[0].source === 'TrOCR' ? ' · TrOCR' : ''}. Hay ${plausible.length} coincidencias; confirmá la correcta.`;
     this.renderCandidateChoices(plausible);
   }
 
