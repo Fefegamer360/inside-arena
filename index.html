@@ -200,7 +200,7 @@
       <div class="scanner-layout">
         <div class="scanner-camera-pane panel-card">
           <h3>Scanner de Cartas Físicas</h3>
-          <p class="muted">Apuntá la cámara al nombre de la carta (parte superior) y presioná Escanear.</p>
+          <p class="muted">Alineá el nombre de la carta con el marco y escaneá. También podés subir una foto nítida.</p>
           <div class="video-wrapper">
             <video id="scanner-video" autoplay playsinline></video>
             <div class="scan-guide-box"><span>Nombre de la carta aquí</span></div>
@@ -215,10 +215,7 @@
               <input type="file" id="scanner-file-input" accept="image/*" capture="environment" class="hidden" />
             </label>
           </div>
-          <div class="copy-row" style="margin-bottom:0.4rem;">
-            <input type="password" id="gemini-api-key" class="input-text" placeholder="Gemini API Key (opcional, para escaneo con IA)..." />
-          </div>
-          <div id="scanner-status" class="muted">Cámara apagada.</div>
+          <div id="scanner-status" class="muted">Cámara apagada. El reconocimiento OCR se procesa en el dispositivo.</div>
         </div>
 
         <div class="scanner-result-pane panel-card">
