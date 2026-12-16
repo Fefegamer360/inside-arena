@@ -63,6 +63,7 @@ export class Tabletop {
     document.getElementById('btn-shuffle-library').addEventListener('click', () => this.shuffleLibrary());
     document.getElementById('btn-draw-card').addEventListener('click', () => this.drawCards(1));
     document.getElementById('btn-draw-7').addEventListener('click', () => this.drawCards(7));
+    document.getElementById('mobile-deck-draw')?.addEventListener('click', () => this.drawCards(1));
     document.getElementById('btn-untap-all').addEventListener('click', () => this.untapAll());
     document.getElementById('btn-create-token').addEventListener('click', () => this.createToken());
 
@@ -254,6 +255,8 @@ export class Tabletop {
     document.getElementById('counter-tax').textContent = this.state.counters.tax;
 
     document.getElementById('count-library').textContent = this.state.library.length;
+    const mobileLibraryCount = document.getElementById('mobile-count-library');
+    if (mobileLibraryCount) mobileLibraryCount.textContent = this.state.library.length;
     document.getElementById('count-graveyard').textContent = this.state.graveyard.length;
     document.getElementById('count-exile').textContent = this.state.exile.length;
     document.getElementById('count-command').textContent = this.state.command.length;
