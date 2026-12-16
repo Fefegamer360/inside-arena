@@ -12,19 +12,11 @@ function activateTab(btn) {
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-  btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 }
 
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => activateTab(btn));
 });
-
-navTabs?.addEventListener('touchmove', (e) => {
-  const touch = e.touches[0];
-  const el = document.elementFromPoint(touch.clientX, touch.clientY);
-  const btn = el?.closest('.tab-btn');
-  if (btn) activateTab(btn);
-}, { passive: true });
 
 // Modal Close
 document.getElementById('modal-close').addEventListener('click', () => {
