@@ -6,7 +6,7 @@
 
 - **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía y Commander Tax; robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
 - **Deck Builder:** búsqueda de cartas con la sintaxis de Scryfall, filtros rápidos, listas de mazo, guardado local e importación/exportación de listas `.txt`.
-- **Scanner:** captura desde cámara o foto, lectura del nombre mediante Tesseract.js o Gemini Vision opcional y búsqueda del resultado en Scryfall.
+- **Scanner:** captura desde cámara o foto, OCR con Tesseract.js en el dispositivo, mejora de contraste y búsqueda tolerante a errores con sugerencias de Scryfall.
 - **Sala Online:** conexión entre dos navegadores mediante PeerJS y WebRTC para compartir información pública de la partida.
 - **Reglas:** guía introductoria y glosario de habilidades.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
@@ -15,7 +15,7 @@
 
 - Navegador moderno con soporte para JavaScript ES Modules.
 - Conexión a internet para Scryfall, PeerJS y la descarga de Tesseract.js. La captura en vivo requiere permiso de cámara y un contexto seguro (HTTPS o `localhost`).
-- Opcionalmente, una clave de Gemini API para reconocer cartas con Gemini Vision. Sin clave, el scanner usa Tesseract.js.
+- El OCR usa Tesseract.js en el dispositivo; el nombre reconocido se consulta en Scryfall para identificar la carta.
 
 ## Ejecutar localmente
 
@@ -44,14 +44,14 @@ js/app.js        Inicialización y navegación
 js/tabletop.js   Estado y controles de la mesa
 js/deckbuilder.js Constructor y persistencia de mazos
 js/scryfall.js   Búsqueda y normalización de cartas
-js/scanner.js    Cámara, OCR y reconocimiento opcional con Gemini
+js/scanner.js    Cámara, OCR local y coincidencia de nombres
 js/multiplayer.js  Conexión PeerJS/WebRTC
 js/rules.js      Guía y glosario
 ```
 
 ## Persistencia y privacidad
 
-Los mazos y, si se ingresa, la clave de Gemini se guardan en `localStorage` del navegador. Las búsquedas se envían a Scryfall. El reconocimiento con Gemini envía la imagen capturada a la API de Google; el modo Tesseract realiza el OCR en el navegador. La sincronización P2P comparte el estado público de mesa implementado por la app.
+Los mazos se guardan en `localStorage` del navegador. Las búsquedas y sugerencias de cartas se envían a Scryfall. El OCR de las imágenes se procesa en el navegador con Tesseract.js. La sincronización P2P comparte el estado público de mesa implementado por la app.
 
 ## Limitaciones actuales
 
