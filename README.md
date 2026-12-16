@@ -6,7 +6,7 @@
 
 - **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía y Commander Tax; robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt`.
-- **Scanner:** OCR local con Tesseract.js, recortes y contrastes alternativos, sugerencias de Scryfall para confirmar la carta y búsqueda manual por nombre.
+- **Scanner:** OCR con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall para confirmar y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
 - **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización inicial del estado público.
 - **Reglas:** guía introductoria y glosario de habilidades.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
@@ -51,7 +51,7 @@ js/rules.js      Guía y glosario
 
 ## Persistencia y privacidad
 
-Los mazos se guardan en `localStorage` del navegador. Las búsquedas y sugerencias de cartas se envían a Scryfall. El OCR de las imágenes se procesa en el navegador con Tesseract.js. La sala online requiere conexión a internet para señalización PeerJS y comparte el estado público de mesa implementado por la app.
+Los mazos se guardan en `localStorage` del navegador. Las búsquedas y sugerencias de cartas se envían a Scryfall. Tesseract y TrOCR procesan la imagen dentro del navegador; al activar TrOCR por primera vez se descargan y guardan en la caché los pesos seleccionados. La sala online requiere conexión a internet para señalización PeerJS y comparte el estado público de mesa implementado por la app.
 
 ## Limitaciones actuales
 
