@@ -45,6 +45,7 @@ const tabletop = new Tabletop({
 });
 
 multiplayer = new Multiplayer({
+  getLocalState: () => tabletop.getPublicState(),
   onOpponentState: (opp) => {
     document.getElementById('opp-name').textContent = opp.name || 'Oponente';
     document.getElementById('opp-life').textContent = opp.life ?? 40;
@@ -87,6 +88,10 @@ document.getElementById('btn-load-deck-table').addEventListener('click', () => {
   if (id && deckBuilder.decks[id]) {
     tabletop.loadDeck(deckBuilder.decks[id]);
   }
+});
+
+document.getElementById('btn-open-online').addEventListener('click', () => {
+  document.querySelector('[data-tab="multiplayer"]').click();
 });
 
 // Initialize Rules Viewer
