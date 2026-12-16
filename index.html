@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inside Arena — MTG Remote Tabletop</title>
+  <link rel="stylesheet" href="styles/main.css" />
+  <!-- PeerJS for P2P WebRTC Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <!-- Tesseract.js for Camera Card OCR -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-logo">⚔️</span>
+      <h1>Inside Arena</h1>
+      <span class="badge">MTG Remote</span>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="tabletop" role="tab">🃏 Mesa Visual</button>
+      <button class="tab-btn" data-tab="deckbuilder" role="tab">📚 Deck Builder</button>
+      <button class="tab-btn" data-tab="scanner" role="tab">📷 Scanner Cámara</button>
+      <button class="tab-btn" data-tab="multiplayer" role="tab">🌐 Sala Online</button>
+      <button class="tab-btn" data-tab="rules" role="tab">📖 Reglas</button>
+    </nav>
+
+    <div class="topbar-status">
+      <span id="mp-status-dot" class="status-dot offline" title="Desconectado"></span>
+      <span id="mp-status-text">Offline</span>
+    </div>
+  </header>
+
+  <main class="app-container">
+    <!-- ==================== TAB 1: MESA VISUAL ==================== -->
+    <section id="tab-tabletop" class="tab-panel active">
+      <div class="tabletop-layout">
+        <!-- Left Sidebar: Player Stats & Zones -->
+        <aside class="tabletop-sidebar">
+          <div class="panel-card">
+            <h3>Jugador</h3>
+            <div class="life-widget">
+              <button class="btn-icon" id="life-minus-5">-5</button>
+              <button class="btn-icon" id="life-minus-1">-1</button>
+              <span id="player-life" class="life-total">40</span>
+              <button class="btn-icon" id="life-plus-1">+1</button>
+              <button class="btn-icon" id="life-plus-5">+5</button>
+            </div>
+            <div class="mini-counters">
+              <div class="mini-counter">
+                <span>☠️ Veneno</span>
+                <div>
+                  <button class="btn-xs" data-counter="poison" data-delta="-1">-</button>
+                  <strong id="counter-poison">0</strong>
+                  <button class="btn-xs" data-counter="poison" data-delta="1">+</button>
+                </div>
+              </div>
+              <div class="mini-counter">
+                <span>⚡ Energía</span>
+                <div>
+                  <button class="btn-xs" data-counter="energy" data-delta="-1">-</button>
+                  <strong id="counter-energy">0</strong>
+                  <button class="btn-xs" data-counter="energy" data-delta="1">+</button>
+                </div>
+              </div>
+              <div class="mini-counter">
+                <span>🛡️ Cmdr Tax</span>
+                <div>
+                  <button class="btn-xs" data-counter="tax" data-delta="-2">-</button>
+                  <strong id="counter-tax">0</strong>
+                  <button class="btn-xs" data-counter="tax" data-delta="2">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3>Mazo Activo</h3>
+            <select id="active-deck-select" class="input-select">
+              <option value="">-- Seleccionar mazo --</option>
+            </select>
+            <div class="btn-grid">
+              <button id="btn-load-deck-table" class="btn primary">Cargar en Mesa</button>
+              <button id="btn-shuffle-library" class="btn">🔀 Mezclar</button>
+              <button id="btn-draw-card" class="btn">🃏 Robar 1</button>
+              <button id="btn-draw-7" class="btn">🖐️ Mano (7)</button>
+              <button id="btn-untap-all" class="btn">↻ Enderezar Todo</button>
+              <button id="btn-create-token" class="btn">✨ Crear Token</button>
+            </div>
+          </div>
+
+          <div class="panel-card zones-summary">
+            <h3>Zonas</h3>
+            <div class="zone-pill" id="zone-library-btn">📚 Mazo: <strong id="count-library">0</strong></div>
+            <div class="zone-pill" id="zone-graveyard-btn">🪦 Cementerio: <strong id="count-graveyard">0</strong></div>
+            <div class="zone-pill" id="zone-exile-btn">🌀 Exilio: <strong id="count-exile">0</strong></div>
+            <div class="zone-pill" id="zone-command-btn">👑 Comandante: <strong id="count-command">0</strong></div>
+          </div>
+        </aside>
+
+        <!-- Center: Opponent + Battlefield + Hand -->
+        <div class="play-area">
+          <!-- Opponent mini-bar (visible when connected) -->
+          <div id="opponent-bar" class="opponent-bar hidden">
+            <div class="opp-info">
+              <strong id="opp-name">Oponente</strong>
+              <span>❤️ <strong id="opp-life">40</strong></span>
+              <span>🖐️ Mano: <strong id="opp-hand-count">0</strong></span>
+              <span>📚 Mazo: <strong id="opp-lib-count">0</strong></span>
+            </div>
+            <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
+          </div>
+
+          <!-- Battlefield -->
+          <div id="battlefield" class="battlefield" title="Arrastrá cartas aquí. Doble clic para girar/enderezar. Clic derecho para opciones.">
+            <div class="battlefield-watermark">CAMPO DE BATALLA</div>
+          </div>
+
+          <!-- Hand -->
+          <div class="hand-container">
+            <div class="hand-header">
+              <span>Tu Mano (<span id="count-hand">0</span>)</span>
+              <span class="hint">Clic para jugar al campo • Clic derecho para opciones</span>
+            </div>
+            <div id="player-hand" class="player-hand"></div>
+          </div>
+        </div>
+
+        <!-- Right Sidebar: Card Inspector & Log -->
+        <aside class="tabletop-inspector">
+          <div class="panel-card inspector-box">
+            <h3>Inspector</h3>
+            <div id="card-inspector" class="card-inspector-empty">
+              Pasá el mouse sobre una carta para verla en detalle.
+            </div>
+          </div>
+          <div class="panel-card log-box">
+            <h3>Registro</h3>
+            <div id="game-log" class="game-log"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: DECK BUILDER ==================== -->
+    <section id="tab-deckbuilder" class="tab-panel">
+      <div class="deckbuilder-layout">
+        <!-- Search Scryfall -->
+        <div class="db-search-pane">
+          <div class="search-bar">
+            <input type="text" id="scryfall-query" class="input-text" placeholder="Buscar en Scryfall (ej: lightning bolt, t:creature c:red cmc<=3)..." />
+            <button id="btn-scryfall-search" class="btn primary">🔍 Buscar</button>
+          </div>
+          <div class="search-filters">
+            <button class="chip" data-q="t:creature">Criaturas</button>
+            <button class="chip" data-q="t:instant OR t:sorcery">Hechizos</button>
+            <button class="chip" data-q="t:land">Tierras</button>
+            <button class="chip" data-q="is:commander">Comandantes</button>
+          </div>
+          <div id="scryfall-results" class="scryfall-results">
+            <p class="muted">Escribí un nombre o filtro de Scryfall para buscar cartas.</p>
+          </div>
+        </div>
+
+        <!-- Current Deck -->
+        <div class="db-deck-pane">
+          <div class="panel-card">
+            <div class="deck-header-row">
+              <input type="text" id="deck-name-input" class="input-text" placeholder="Nombre del mazo..." value="Nuevo Mazo" />
+              <button id="btn-save-deck" class="btn primary">💾 Guardar</button>
+              <button id="btn-new-deck" class="btn">📄 Nuevo</button>
+            </div>
+            <div class="deck-stats">
+              <span>Cartas: <strong id="deck-total-cards">0</strong></span>
+              <button id="btn-import-deck" class="btn-sm">📥 Importar .txt</button>
+              <button id="btn-export-deck" class="btn-sm">📤 Exportar .txt</button>
+              <button id="btn-delete-deck" class="btn-sm danger">🗑️ Eliminar</button>
+            </div>
+            <div class="saved-decks-bar">
+              <label>Mazos guardados:</label>
+              <select id="saved-decks-select" class="input-select"></select>
+            </div>
+            <div id="deck-list" class="deck-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SCANNER CÁMARA ==================== -->
+    <section id="tab-scanner" class="tab-panel">
+      <div class="scanner-layout">
+        <div class="scanner-camera-pane panel-card">
+          <h3>Scanner de Cartas Físicas</h3>
+          <p class="muted">Apuntá la cámara al nombre de la carta (parte superior) y presioná Escanear.</p>
+          <div class="video-wrapper">
+            <video id="scanner-video" autoplay playsinline></video>
+            <div class="scan-guide-box"><span>Nombre de la carta aquí</span></div>
+            <canvas id="scanner-canvas" class="hidden"></canvas>
+          </div>
+          <div class="scanner-controls">
+            <button id="btn-start-camera" class="btn primary">📷 Iniciar Cámara</button>
+            <button id="btn-scan-card" class="btn" disabled>⚡ Escanear Carta</button>
+            <button id="btn-stop-camera" class="btn" disabled>⏹️ Detener</button>
+            <label class="btn" style="display:inline-flex; align-items:center; gap:0.3rem; cursor:pointer;">
+              📸 Foto / Galería
+              <input type="file" id="scanner-file-input" accept="image/*" capture="environment" class="hidden" />
+            </label>
+          </div>
+          <div class="copy-row" style="margin-bottom:0.4rem;">
+            <input type="password" id="gemini-api-key" class="input-text" placeholder="Gemini API Key (opcional, para escaneo con IA)..." />
+          </div>
+          <div id="scanner-status" class="muted">Cámara apagada.</div>
+        </div>
+
+        <div class="scanner-result-pane panel-card">
+          <h3>Resultado del Escaneo</h3>
+          <div id="scanner-result" class="scanner-result-empty">
+            Todavía no se escaneó ninguna carta.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: SALA ONLINE ==================== -->
+    <section id="tab-multiplayer" class="tab-panel">
+      <div class="mp-layout">
+        <div class="panel-card mp-card">
+          <h3>Conexión P2P (WebRTC)</h3>
+          <p class="muted">Jugá a distancia compartiendo tu ID de sala con tu oponente. No requiere servidor propio.</p>
+
+          <div class="form-group">
+            <label>Tu Nombre:</label>
+            <input type="text" id="mp-player-name" class="input-text" value="Planeswalker" />
+          </div>
+
+          <div class="form-group">
+            <label>Tu ID de Sala:</label>
+            <div class="copy-row">
+              <input type="text" id="mp-my-id" class="input-text" readonly placeholder="Generando ID..." />
+              <button id="btn-copy-id" class="btn">📋 Copiar</button>
+            </div>
+          </div>
+
+          <hr />
+
+          <div class="form-group">
+            <label>Conectarse a un oponente (ID de Sala):</label>
+            <div class="copy-row">
+              <input type="text" id="mp-peer-id" class="input-text" placeholder="Pegá el ID del oponente..." />
+              <button id="btn-connect-peer" class="btn primary">🔗 Conectar</button>
+            </div>
+          </div>
+
+          <div id="mp-connection-log" class="game-log"></div>
+        </div>
+      </div>
+    </section>
+    <!-- ==================== TAB 5: REGLAS ==================== -->
+    <section id="tab-rules" class="tab-panel">
+      <div class="rules-layout">
+        <div class="panel-card rules-nav">
+          <h3>Guía de Inicio Rápido</h3>
+          <input type="text" id="rules-search" class="input-text" placeholder="Buscar regla o habilidad (ej: volar, pila, mulligan)..." />
+          <div class="rules-sections" id="rules-sections"></div>
+        </div>
+        <div class="panel-card rules-content" id="rules-content"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Context Menu for Cards -->
+  <div id="card-context-menu" class="context-menu hidden">
+    <button data-action="tap">↻ Girar / Enderezar</button>
+    <button data-action="flip">🔄 Dar vuelta</button>
+    <button data-action="counter-plus">➕ Agregar Contador +1/+1</button>
+    <button data-action="counter-minus">➖ Quitar Contador</button>
+    <button data-action="to-hand">🖐️ Devolver a Mano</button>
+    <button data-action="to-graveyard">🪦 Enviar al Cementerio</button>
+    <button data-action="to-exile">🌀 Enviar al Exilio</button>
+    <button data-action="to-library-top">📚 Poner arriba del Mazo</button>
+  </div>
+
+  <!-- Modal for Zone Viewer / Import -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">Zona</h3>
+        <button id="modal-close" class="btn-xs">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- SVG Liquid Glass Refraction Filter (no chromatic aberration) -->
+  <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="liquid-glass-refraction" x="-10%" y="-10%" width="120%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.015 0.02" numOctaves="2" seed="3" result="noise" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
