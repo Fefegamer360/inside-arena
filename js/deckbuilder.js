@@ -118,10 +118,19 @@ export class DeckBuilder {
       el.innerHTML = `
         <img src="${card.image}" alt="${card.name}" loading="lazy" />
         <div class="sf-card-title" title="${card.name}">${card.name}</div>
-        <button class="btn-sm primary">+ Agregar</button>
+        <div class="sf-card-add-row">
+          <label class="sr-only" for="qty-${card.id}">Cantidad de ${card.name}</label>
+          <input id="qty-${card.id}" class="sf-qty-input" type="number" min="1" max="99" value="1" inputmode="numeric" aria-label="Cantidad de ${card.name}" />
+          <button class="btn-sm primary">Agregar</button>
+        </div>
       `;
       el.querySelector('img').addEventListener('mouseenter', () => this.onInspectCard?.(card));
-      el.querySelector('button').addEventListener('click', () => this.addCardToDeck(card));
+      el.querySelector('button').addEventListener('click', () => {
+        const input = el.querySelector('.sf-qty-input');
+        const qty = Math.min(99, Math.max(1, Number.parseInt(input.value, 10) || 1));
+        this.addCardToDeck(card, qty);
+        input.value = '1';
+      });
       resultsEl.appendChild(el);
     });
   }
