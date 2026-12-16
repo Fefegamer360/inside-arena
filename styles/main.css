@@ -855,8 +855,8 @@ body {
     padding: 0.38rem;
     border-radius: 22px;
     background: linear-gradient(145deg, rgba(247, 250, 255, 0.12), rgba(27, 33, 44, 0.34) 42%, rgba(18, 23, 32, 0.48));
-    backdrop-filter: blur(3px) saturate(155%) url(#liquid-glass-refraction);
-    -webkit-backdrop-filter: blur(3px) saturate(155%);
+    backdrop-filter: saturate(155%) url(#liquid-glass-refraction);
+    -webkit-backdrop-filter: saturate(155%);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.27), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
     overflow: visible;
