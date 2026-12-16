@@ -22,14 +22,26 @@ export async function searchScryfall(query) {
  * @param {string} name
  * @returns {Promise<Object|null>}
  */
-export async function fetchCardByName(name) {
+export async function fetchCardByName(name, { exact = false } = {}) {
   const clean = name.trim();
   if (!clean) return null;
-  const url = `${SCRYFALL_BASE}/cards/named?fuzzy=${encodeURIComponent(clean)}`;
+  const mode = exact ? 'exact' : 'fuzzy';
+  const url = `${SCRYFALL_BASE}/cards/named?${mode}=${encodeURIComponent(clean)}`;
   const res = await fetch(url);
   if (!res.ok) return null;
   const card = await res.json();
   return normalizeCard(card);
+}
+
+/** Return Scryfall's name suggestions for OCR text without accepting a fuzzy match blindly. */
+export async function suggestCardNames(query) {
+  const clean = query.trim();
+  if (!clean) return [];
+  const url = `${SCRYFALL_BASE}/cards/autocomplete?q=${encodeURIComponent(clean)}`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.data) ? data.data : [];
 }
 
 /**
