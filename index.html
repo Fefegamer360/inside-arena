@@ -178,6 +178,7 @@
               <input type="text" id="deck-name-input" class="input-text" placeholder="Nombre del mazo..." value="Nuevo Mazo" />
               <button id="btn-save-deck" class="btn primary">💾 Guardar</button>
               <button id="btn-new-deck" class="btn">📄 Nuevo</button>
+              <button id="btn-open-online" class="btn">🌐 Jugar online</button>
             </div>
             <div class="deck-stats">
               <span>Cartas: <strong id="deck-total-cards">0</strong></span>
@@ -220,6 +221,10 @@
 
         <div class="scanner-result-pane panel-card">
           <h3>Resultado del Escaneo</h3>
+          <form id="scanner-manual-search" class="scanner-manual-search">
+            <input id="scanner-name-input" class="input-text" type="search" placeholder="Escribí el nombre de la carta…" autocomplete="off" />
+            <button class="btn primary" type="submit">Buscar nombre</button>
+          </form>
           <div id="scanner-result" class="scanner-result-empty">
             Todavía no se escaneó ninguna carta.
           </div>
@@ -232,7 +237,7 @@
       <div class="mp-layout">
         <div class="panel-card mp-card">
           <h3>Conexión P2P (WebRTC)</h3>
-          <p class="muted">Jugá a distancia compartiendo tu ID de sala con tu oponente. No requiere servidor propio.</p>
+          <p class="muted">Tocá Invitar para compartir un enlace. Al abrirlo, la otra persona se conecta automáticamente a tu sala.</p>
 
           <div class="form-group">
             <label>Tu Nombre:</label>
@@ -244,6 +249,7 @@
             <div class="copy-row">
               <input type="text" id="mp-my-id" class="input-text" readonly placeholder="Generando ID..." />
               <button id="btn-copy-id" class="btn">📋 Copiar</button>
+              <button id="btn-share-invite" class="btn primary">Invitar</button>
             </div>
           </div>
 
