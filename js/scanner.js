@@ -5,6 +5,7 @@ export class CardScanner {
     this.onAddToDeck = onAddToDeck;
     this.onPlayToTable = onPlayToTable;
     this.stream = null;
+    this.worker = null;
     this.video = document.getElementById('scanner-video');
     this.canvas = document.getElementById('scanner-canvas');
     this.statusEl = document.getElementById('scanner-status');
@@ -24,6 +25,10 @@ export class CardScanner {
       const file = event.target.files?.[0];
       if (file) this.scanImageFile(file);
       event.target.value = '';
+    });
+    document.getElementById('scanner-manual-search')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.searchNameManually();
     });
   }
 
@@ -102,8 +107,8 @@ export class CardScanner {
           crops.push(this.cropImage(image, w * 0.04, h * 0.09, w * 0.92, h * 0.20));
         } else {
           // A sideways card puts its title strip along either vertical edge.
-          crops.push(this.cropImage(image, w * 0.055, h * 0.07, w * 0.19, h * 0.86));
-          crops.push(this.cropImage(image, w * 0.755, h * 0.07, w * 0.19, h * 0.86));
+          crops.push(this.rotateCanvas(this.cropImage(image, w * 0.055, h * 0.07, w * 0.19, h * 0.86), 90));
+          crops.push(this.rotateCanvas(this.cropImage(image, w * 0.755, h * 0.07, w * 0.19, h * 0.86), -90));
           // Also try a shallow top strip in case the photo itself is landscape.
           crops.push(this.cropImage(image, w * 0.08, h * 0.04, w * 0.84, h * 0.22));
         }
@@ -134,6 +139,15 @@ export class CardScanner {
       image, x, y, width, height, 0, 0, crop.width, crop.height,
     );
     return crop;
+  }
+
+  rotateCanvas(source, degrees) {
+    const rotated = this.createCanvas(source.height, source.width);
+    const ctx = rotated.getContext('2d');
+    ctx.translate(rotated.width / 2, rotated.height / 2);
+    ctx.rotate((degrees * Math.PI) / 180);
+    ctx.drawImage(source, -source.width / 2, -source.height / 2);
+    return rotated;
   }
 
   makeOcrVariants(source) {
@@ -172,7 +186,34 @@ export class CardScanner {
       thresholdData.data[i] = thresholdData.data[i + 1] = thresholdData.data[i + 2] = value;
     }
     thresholdCtx.putImageData(thresholdData, 0, 0);
-    return [original, enlarged, threshold];
+    const inverted = this.createCanvas(enlarged.width, enlarged.height);
+    const invertedCtx = inverted.getContext('2d', { willReadFrequently: true });
+    invertedCtx.drawImage(threshold, 0, 0);
+    const invertedData = invertedCtx.getImageData(0, 0, inverted.width, inverted.height);
+    for (let i = 0; i < invertedData.data.length; i += 4) {
+      const value = 255 - invertedData.data[i];
+      invertedData.data[i] = invertedData.data[i + 1] = invertedData.data[i + 2] = value;
+    }
+    invertedCtx.putImageData(invertedData, 0, 0);
+    return [original, enlarged, threshold, inverted];
+  }
+
+  async getOcrWorker() {
+    if (!this.worker) {
+      this.worker = await window.Tesseract.createWorker('eng', 1, {
+        logger: (message) => {
+          if (message.status === 'recognizing text' && Number.isFinite(message.progress)) {
+            this.statusEl.textContent = `Leyendo título… ${Math.round(message.progress * 100)}%`;
+          }
+        },
+      });
+      await this.worker.setParameters({
+        tessedit_pageseg_mode: '7',
+        preserve_interword_spaces: '1',
+        user_defined_dpi: '300',
+      });
+    }
+    return this.worker;
   }
 
   async processCrops(crops) {
@@ -183,16 +224,12 @@ export class CardScanner {
     this.btnScan.disabled = true;
     const readings = [];
     try {
+      const worker = await this.getOcrWorker();
       for (let cropIndex = 0; cropIndex < crops.length; cropIndex++) {
         const variants = this.makeOcrVariants(crops[cropIndex]);
         for (let variantIndex = 0; variantIndex < variants.length; variantIndex++) {
-          this.statusEl.textContent = `Leyendo el título (${readings.length + 1}/${crops.length * 3})…`;
-          const result = await window.Tesseract.recognize(
-            variants[variantIndex],
-            'eng',
-            {},
-            { tessedit_pageseg_mode: '7', preserve_interword_spaces: '1', user_defined_dpi: '300' },
-          );
+          this.statusEl.textContent = `Procesando recorte ${cropIndex + 1}/${crops.length}, versión ${variantIndex + 1}/${variants.length}…`;
+          const result = await worker.recognize(variants[variantIndex]);
           const text = result.data?.text || '';
           if (text.trim()) readings.push({ text, confidence: Number(result.data?.confidence) || 0 });
         }
@@ -258,27 +295,83 @@ export class CardScanner {
     this.statusEl.textContent = `OCR: “${nameCandidates[0].text}”. Buscando coincidencias…`;
     const matches = new Map();
     for (const candidate of nameCandidates.slice(0, 3)) {
-      const suggestions = await suggestCardNames(candidate.text);
+      let suggestions = await suggestCardNames(candidate.text);
+      if (!suggestions.length) {
+        const fuzzyCard = await fetchCardByName(candidate.text);
+        if (fuzzyCard) suggestions = [fuzzyCard.name];
+      }
       for (const name of suggestions) {
         const score = this.similarity(candidate.text, name);
         if (!matches.has(name) || matches.get(name).score < score) matches.set(name, { name, score, source: candidate.text });
       }
     }
-    const best = [...matches.values()].sort((a, b) => b.score - a.score)[0];
-    const threshold = best?.name.length < 8 ? 0.82 : 0.70;
-    if (!best || best.score < threshold) {
-      this.resultEl.innerHTML = `<p class="muted">Leí “${this.escapeHtml(nameCandidates[0].text)}”, pero no encontré una coincidencia confiable. Probá con más luz y menos reflejo.</p>`;
-      this.statusEl.textContent = 'No hubo una coincidencia confiable; no agregué una carta incorrecta.';
+    const sortedMatches = [...matches.values()].sort((a, b) => b.score - a.score);
+    const plausible = sortedMatches.filter((match) => match.score >= (match.name.length < 8 ? 0.48 : 0.38)).slice(0, 6);
+    if (!plausible.length) {
+      this.resultEl.innerHTML = `<p class="muted">Leí “${this.escapeHtml(nameCandidates[0].text)}”, pero Scryfall no encontró nombres parecidos. Corregí el texto en el buscador manual.</p>`;
+      this.statusEl.textContent = 'No encontré una sugerencia clara. Podés corregir el nombre manualmente.';
       return;
     }
+    this.statusEl.textContent = `Leí “${nameCandidates[0].text}”. Elegí la coincidencia correcta.`;
+    this.renderCandidateChoices(plausible);
+  }
 
-    const card = await fetchCardByName(best.name, { exact: true });
-    if (!card) {
-      this.statusEl.textContent = 'Scryfall no respondió. Revisá la conexión e intentá de nuevo.';
-      return;
+  async searchNameManually() {
+    const input = document.getElementById('scanner-name-input');
+    const query = input?.value.trim();
+    if (!query) return;
+    this.statusEl.textContent = `Buscando “${query}” en Scryfall…`;
+    try {
+      let names = await suggestCardNames(query);
+      if (!names.length) {
+        const fuzzyCard = await fetchCardByName(query);
+        if (fuzzyCard) names = [fuzzyCard.name];
+      }
+      if (!names.length) {
+        this.resultEl.innerHTML = '<p class="muted">No encontré cartas con ese nombre. Revisá la escritura e intentá otra vez.</p>';
+        this.statusEl.textContent = 'Sin resultados en Scryfall.';
+        return;
+      }
+      this.renderCandidateChoices(names.slice(0, 6).map((name) => ({ name, score: this.similarity(query, name) })));
+      this.statusEl.textContent = 'Elegí la carta correcta entre los resultados.';
+    } catch (error) {
+      this.statusEl.textContent = `No se pudo buscar en Scryfall: ${error.message}`;
     }
-    this.statusEl.textContent = `Coincidencia: ${card.name} (${Math.round(best.score * 100)}%).`;
-    this.renderScannedCard(card);
+  }
+
+  renderCandidateChoices(matches) {
+    this.resultEl.replaceChildren();
+    const list = document.createElement('div');
+    list.className = 'scanner-candidates';
+    matches.forEach((match) => {
+      const row = document.createElement('div');
+      row.className = 'scanner-candidate';
+      const name = document.createElement('strong');
+      name.textContent = match.name;
+      const score = document.createElement('span');
+      score.className = 'muted';
+      score.textContent = `${Math.round(match.score * 100)}% parecido`;
+      const button = document.createElement('button');
+      button.className = 'btn-sm primary';
+      button.type = 'button';
+      button.textContent = 'Elegir';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        this.statusEl.textContent = `Cargando ${match.name}…`;
+        try {
+          const card = await fetchCardByName(match.name, { exact: true });
+          if (!card) throw new Error('No se pudo cargar la carta desde Scryfall.');
+          this.statusEl.textContent = `Carta seleccionada: ${card.name}.`;
+          this.renderScannedCard(card);
+        } catch (error) {
+          button.disabled = false;
+          this.statusEl.textContent = error.message;
+        }
+      });
+      row.append(name, score, button);
+      list.appendChild(row);
+    });
+    this.resultEl.appendChild(list);
   }
 
   escapeHtml(value) {
@@ -287,9 +380,9 @@ export class CardScanner {
 
   renderScannedCard(card) {
     this.resultEl.innerHTML = `
-      <div style="display:flex; gap:1rem; align-items:flex-start;">
-        <img src="${card.image}" alt="${this.escapeHtml(card.name)}" style="width:180px; border-radius:8px;" />
-        <div style="display:flex; flex-direction:column; gap:0.5rem;">
+      <div class="scanner-card-result">
+        <img src="${card.image}" alt="${this.escapeHtml(card.name)}" />
+        <div class="scanner-card-details">
           <h4>${this.escapeHtml(card.name)}</h4>
           <p class="muted">${this.escapeHtml(card.type_line)}</p>
           <p style="font-size:0.82rem; white-space:pre-line;">${this.escapeHtml(card.oracle_text || '')}</p>
