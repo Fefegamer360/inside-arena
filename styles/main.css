@@ -794,12 +794,21 @@ body {
 
 /* ==================== MOBILE RESPONSIVE (LIQUID GLASS + FLOATING DOCK) ==================== */
 @media (max-width: 768px) {
+  :root {
+    --mobile-dock-space: 82px;
+  }
+
   body {
     height: 100dvh;
     overflow: hidden;
+    min-height: 0;
   }
 
   .topbar {
+    position: relative;
+    z-index: 10;
+    flex: 0 0 auto;
+    min-height: 52px;
     padding: 0.45rem 0.75rem;
     background: rgba(22, 27, 34, 0.65);
     backdrop-filter: blur(18px) saturate(180%);
@@ -807,29 +816,40 @@ body {
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   }
 
+  .brand h1 { font-size: 1rem; }
+  .brand-logo { font-size: 1rem; }
+  .badge { display: none; }
+  .topbar-status { font-size: 0.75rem; }
+
   .app-container {
-    height: calc(100dvh - 48px);
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
     overflow: hidden;
-    padding-bottom: 74px;
   }
 
   .tab-panel.active {
     height: 100%;
-    overflow: hidden;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-bottom: var(--mobile-dock-space);
   }
 
   /* Floating Liquid Glass Bottom Dock */
   .nav-tabs {
     position: fixed;
-    bottom: 12px;
+    bottom: max(10px, env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     width: calc(100% - 24px);
-    max-width: 480px;
+    max-width: 520px;
     z-index: 1500;
     display: flex;
-    gap: 0.35rem;
-    padding: 0.4rem;
+    gap: 0.2rem;
+    padding: 0.32rem;
     border-radius: 22px;
     background: rgba(25, 31, 40, 0.58);
     backdrop-filter: blur(22px) saturate(200%) url(#liquid-glass-refraction);
@@ -837,7 +857,8 @@ body {
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
     overflow-x: auto;
-    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
     scrollbar-width: none;
   }
 
@@ -849,8 +870,8 @@ body {
     flex: 0 0 auto;
     scroll-snap-align: center;
     white-space: nowrap;
-    font-size: 0.78rem;
-    padding: 0.45rem 0.8rem;
+    font-size: 0.74rem;
+    padding: 0.48rem 0.68rem;
     border-radius: 16px;
   }
 
@@ -872,21 +893,28 @@ body {
   .tabletop-layout {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    gap: 0.4rem;
-    padding: 0.4rem;
+    min-height: 100%;
+    height: auto;
+    gap: 0.55rem;
+    padding: 0.55rem;
   }
 
   .tabletop-sidebar {
     flex-direction: row;
     overflow-x: auto;
+    overflow-y: hidden;
     flex-shrink: 0;
-    gap: 0.4rem;
+    gap: 0.55rem;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+    padding-bottom: 0.2rem;
   }
 
   .tabletop-sidebar .panel-card {
-    min-width: 210px;
-    padding: 0.5rem;
+    flex: 0 0 min(84vw, 300px);
+    min-width: 0;
+    scroll-snap-align: start;
+    padding: 0.65rem;
   }
 
   .tabletop-inspector {
@@ -896,11 +924,13 @@ body {
   .play-area {
     flex: 1;
     min-height: 0;
+    height: min(64dvh, 620px);
+    min-height: 360px;
   }
 
   .battlefield {
     flex: 1;
-    min-height: 0;
+    min-height: 220px;
   }
 
   .bf-card {
@@ -909,8 +939,9 @@ body {
   }
 
   .hand-container {
-    height: 112px;
+    height: 122px;
     flex-shrink: 0;
+    padding: 0.45rem 0.55rem;
   }
 
   .hand-card {
@@ -923,10 +954,11 @@ body {
   .rules-layout {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    gap: 0.5rem;
-    padding: 0.5rem;
-    overflow: hidden;
+    height: auto;
+    min-height: 100%;
+    gap: 0.65rem;
+    padding: 0.6rem;
+    overflow: visible;
   }
 
   .db-search-pane,
@@ -934,38 +966,95 @@ body {
   .scanner-camera-pane,
   .scanner-result-pane,
   .rules-content {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
+    flex: 0 0 auto;
+    min-height: auto;
+    overflow: visible;
   }
 
+  .db-search-pane { min-height: 48dvh; }
+  .db-deck-pane { min-height: 34dvh; }
+  .scryfall-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    padding: 0.15rem;
+  }
+  .deck-header-row { flex-wrap: wrap; }
+  .deck-header-row .input-text { flex: 1 1 100%; }
+  .deck-stats { flex-wrap: wrap; }
+  .saved-decks-bar { align-items: stretch; flex-direction: column; }
+  .deck-list { max-height: none; overflow: visible; }
+
+  .scanner-camera-pane,
+  .scanner-result-pane {
+    padding: 0.8rem;
+  }
+  .scanner-camera-pane { min-height: 360px; }
+  .scanner-result-pane { min-height: 170px; }
+  .video-wrapper {
+    height: min(38dvh, 340px);
+    max-height: none;
+    min-height: 190px;
+  }
+  #scanner-video { object-fit: contain; }
+  .scanner-controls { gap: 0.4rem; }
+  .scanner-controls .btn { flex: 1 1 auto; }
+  .scanner-camera-pane > .copy-row { width: 100%; }
+
+  .rules-layout { min-height: 100%; }
   .rules-nav {
-    flex-shrink: 0;
-    max-height: 32%;
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
   }
-
   .rules-sections {
     flex-direction: row;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
+    padding-bottom: 0.2rem;
   }
-
   .rules-sec-btn {
+    flex: 0 0 auto;
     white-space: nowrap;
     scroll-snap-align: start;
   }
-
-  .video-wrapper {
-    max-height: 28vh;
-  }
-
-  .scanner-controls {
-    flex-wrap: wrap;
-  }
+  .rules-content { min-height: 50dvh; }
 
   .mp-layout {
-    padding: 0.5rem;
-    height: 100%;
-    overflow-y: auto;
+    display: block;
+    padding: 0.65rem;
+    min-height: 100%;
+    overflow: visible;
   }
+  .mp-card {
+    max-width: none;
+    padding: 0.9rem;
+  }
+  .copy-row { align-items: stretch; }
+  .copy-row .input-text { min-width: 0; }
+  .copy-row .btn { flex: 0 0 auto; }
+  #mp-connection-log { min-height: 160px; }
+
+  .input-text, .input-select, .btn { min-height: 42px; }
+  .btn-xs, .btn-sm, .btn-icon { min-height: 34px; }
+}
+
+@media (max-width: 380px) {
+  .topbar { padding-inline: 0.55rem; }
+  .topbar-status { gap: 0.25rem; }
+  .tab-btn { font-size: 0.7rem; padding-inline: 0.58rem; }
+  .life-total { font-size: 1.55rem; }
+  .tabletop-sidebar .panel-card { flex-basis: 88vw; }
+  .hand-header .hint { display: none; }
+  .deck-stats { gap: 0.35rem; }
+  .copy-row { flex-wrap: wrap; }
+  .copy-row .input-text { flex: 1 1 100%; }
+  .copy-row .btn { flex: 1 1 auto; }
+}
+
+@media (max-height: 650px) and (max-width: 768px) {
+  .play-area { height: 58dvh; min-height: 300px; }
+  .hand-container { height: 100px; }
+  .hand-card { height: 68px; width: 49px; }
+  .tabletop-sidebar .panel-card { padding: 0.5rem; }
+  .video-wrapper { height: 32dvh; min-height: 160px; }
 }
