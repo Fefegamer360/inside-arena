@@ -186,9 +186,18 @@
               <button id="btn-export-deck" class="btn-sm">📤 Exportar .txt</button>
               <button id="btn-delete-deck" class="btn-sm danger">🗑️ Eliminar</button>
             </div>
+            <div id="deck-type-summary" class="deck-type-summary" aria-live="polite"></div>
             <div class="saved-decks-bar">
               <label>Mazos guardados:</label>
               <select id="saved-decks-select" class="input-select"></select>
+            </div>
+            <div class="deck-list-toolbar">
+              <input id="deck-list-filter" class="input-text" type="search" placeholder="Filtrar este mazo…" />
+              <select id="deck-list-sort" class="input-select" aria-label="Orden de las cartas">
+                <option value="added">Orden añadido</option>
+                <option value="name">Nombre A–Z</option>
+                <option value="type">Tipo de carta</option>
+              </select>
             </div>
             <div id="deck-list" class="deck-list"></div>
           </div>
@@ -216,6 +225,31 @@
               <input type="file" id="scanner-file-input" accept="image/*" capture="environment" class="hidden" />
             </label>
           </div>
+          <details class="scanner-local-ai">
+            <summary>IA local opcional · modelos y pesos</summary>
+            <div class="scanner-ai-content">
+              <label class="scanner-ai-toggle"><input id="scanner-ai-enabled" type="checkbox" /> Complementar OCR con IA local</label>
+              <div class="scanner-ai-options">
+                <label>Modelo
+                  <select id="scanner-ai-model" class="input-select">
+                    <option value="Xenova/trocr-small-printed">TrOCR Small · más liviano</option>
+                    <option value="Xenova/trocr-base-printed">TrOCR Base · más grande</option>
+                  </select>
+                </label>
+                <label>Peso / cuantización
+                  <select id="scanner-ai-weight" class="input-select" disabled>
+                    <option value="">Detectando variantes…</option>
+                  </select>
+                </label>
+              </div>
+              <p class="muted">Q4 ocupa menos memoria; Q8 es equilibrado; FP16/FP32 usan más memoria y pueden tardar más. Las opciones dependen del modelo.</p>
+              <div class="scanner-ai-actions">
+                <button id="btn-load-local-model" class="btn" type="button">Cargar modelo</button>
+                <button id="btn-unload-local-model" class="btn" type="button">Liberar memoria</button>
+                <span id="scanner-ai-status" class="muted">La imagen se analiza en este dispositivo. La descarga inicial requiere internet y queda en caché.</span>
+              </div>
+            </div>
+          </details>
           <div id="scanner-status" class="muted">Cámara apagada. El reconocimiento OCR se procesa en el dispositivo.</div>
         </div>
 
