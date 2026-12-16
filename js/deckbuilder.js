@@ -7,6 +7,8 @@ export class DeckBuilder {
     this.onDecksChanged = onDecksChanged;
     this.onInspectCard = onInspectCard;
     this.decks = this.loadDecks();
+    this.deckListFilter = '';
+    this.deckListSort = 'added';
     this.currentDeck = {
       id: Date.now().toString(),
       name: 'Nuevo Mazo',
@@ -14,6 +16,7 @@ export class DeckBuilder {
     };
 
     this.bindUI();
+    document.getElementById('deck-name-input').value = this.currentDeck.name;
     this.renderSavedDecks();
     this.renderDeckList();
   }
@@ -66,11 +69,15 @@ export class DeckBuilder {
       this.currentDeck.name = name;
       this.decks[this.currentDeck.id] = structuredClone(this.currentDeck);
       this.saveDecksToStorage();
+      document.getElementById('saved-decks-select').value = this.currentDeck.id;
+      document.getElementById('btn-save-deck').textContent = '💾 Guardar cambios';
     });
 
     document.getElementById('btn-new-deck').addEventListener('click', () => {
       this.currentDeck = { id: Date.now().toString(), name: 'Nuevo Mazo', cards: [] };
       document.getElementById('deck-name-input').value = this.currentDeck.name;
+      document.getElementById('saved-decks-select').value = '';
+      document.getElementById('btn-save-deck').textContent = '💾 Guardar';
       this.renderDeckList();
     });
 
@@ -88,7 +95,17 @@ export class DeckBuilder {
         this.currentDeck = structuredClone(this.decks[id]);
         document.getElementById('deck-name-input').value = this.currentDeck.name;
         this.renderDeckList();
+        document.getElementById('btn-save-deck').textContent = '💾 Guardar cambios';
       }
+    });
+
+    document.getElementById('deck-list-filter').addEventListener('input', (event) => {
+      this.deckListFilter = event.target.value.trim().toLowerCase();
+      this.renderDeckList();
+    });
+    document.getElementById('deck-list-sort').addEventListener('change', (event) => {
+      this.deckListSort = event.target.value;
+      this.renderDeckList();
     });
 
     document.getElementById('btn-export-deck').addEventListener('click', () => {
@@ -102,6 +119,10 @@ export class DeckBuilder {
 
     document.getElementById('btn-import-deck').addEventListener('click', () => {
       this.openImportModal();
+    });
+
+    document.getElementById('deck-name-input').addEventListener('input', (event) => {
+      this.currentDeck.name = event.target.value.trim() || 'Mazo sin nombre';
     });
   }
 
@@ -148,32 +169,99 @@ export class DeckBuilder {
   renderDeckList() {
     const listEl = document.getElementById('deck-list');
     const totalEl = document.getElementById('deck-total-cards');
-    listEl.innerHTML = '';
-
+    const typeSummary = document.getElementById('deck-type-summary');
+    listEl.replaceChildren();
     let total = 0;
-    this.currentDeck.cards.forEach((entry, idx) => {
+    let lands = 0;
+    let creatures = 0;
+    this.currentDeck.cards.forEach((entry) => {
       total += entry.qty;
+    });
+    totalEl.textContent = total;
+    this.currentDeck.cards.forEach(({ card, qty }) => {
+      if (/\bland\b/i.test(card.type_line)) lands += qty;
+      else if (/\bcreature\b/i.test(card.type_line)) creatures += qty;
+    });
+    typeSummary.textContent = `${lands} tierras · ${creatures} criaturas · ${total - lands - creatures} otras`;
+
+    const cards = this.currentDeck.cards.filter(({ card }) => {
+      const searchable = `${card.name} ${card.type_line || ''}`.toLowerCase();
+      return searchable.includes(this.deckListFilter);
+    });
+    if (this.deckListSort === 'name') cards.sort((a, b) => a.card.name.localeCompare(b.card.name));
+    if (this.deckListSort === 'type') cards.sort((a, b) => (a.card.type_line || '').localeCompare(b.card.type_line || '') || a.card.name.localeCompare(b.card.name));
+
+    cards.forEach((entry) => {
       const row = document.createElement('div');
       row.className = 'deck-item';
-      row.innerHTML = `
-        <span><strong>${entry.qty}x</strong> ${entry.card.name}</span>
-        <div>
-          <button class="btn-xs" data-delta="-1">-</button>
-          <button class="btn-xs" data-delta="1">+</button>
-        </div>
-      `;
+      const image = document.createElement('img');
+      image.className = 'deck-thumb';
+      image.src = entry.card.image;
+      image.alt = '';
+      image.loading = 'lazy';
+      const info = document.createElement('div');
+      info.className = 'deck-item-info';
+      const name = document.createElement('strong');
+      name.className = 'deck-item-name';
+      name.textContent = entry.card.name;
+      const type = document.createElement('span');
+      type.className = 'deck-item-type muted';
+      type.textContent = entry.card.type_line || 'Tipo desconocido';
+      info.append(name, type);
+
+      const controls = document.createElement('div');
+      controls.className = 'deck-qty-controls';
+      const decrease = document.createElement('button');
+      decrease.className = 'btn-xs';
+      decrease.type = 'button';
+      decrease.textContent = '−';
+      decrease.disabled = entry.qty <= 1;
+      decrease.setAttribute('aria-label', `Quitar una copia de ${entry.card.name}`);
+      const quantity = document.createElement('input');
+      quantity.className = 'deck-qty-input';
+      quantity.type = 'number';
+      quantity.min = '0';
+      quantity.max = '99';
+      quantity.step = '1';
+      quantity.value = entry.qty;
+      quantity.inputMode = 'numeric';
+      quantity.setAttribute('aria-label', `Cantidad de ${entry.card.name}`);
+      const increase = document.createElement('button');
+      increase.className = 'btn-xs';
+      increase.type = 'button';
+      increase.textContent = '+';
+      increase.disabled = entry.qty >= 99;
+      increase.setAttribute('aria-label', `Agregar una copia de ${entry.card.name}`);
+
+      const updateQuantity = (next) => {
+        const index = this.currentDeck.cards.indexOf(entry);
+        if (index === -1) return;
+        const parsed = Number.parseInt(next, 10);
+        if (!Number.isFinite(parsed)) return;
+        const value = Math.max(0, Math.min(99, parsed));
+        if (value === 0) this.currentDeck.cards.splice(index, 1);
+        else entry.qty = value;
+        this.renderDeckList();
+        if (this.decks[this.currentDeck.id]) {
+          this.decks[this.currentDeck.id] = structuredClone(this.currentDeck);
+          this.saveDecksToStorage();
+        }
+      };
+      decrease.addEventListener('click', () => updateQuantity(entry.qty - 1));
+      increase.addEventListener('click', () => updateQuantity(entry.qty + 1));
+      quantity.addEventListener('change', () => updateQuantity(quantity.value));
+      controls.append(decrease, quantity, increase);
+      row.append(image, info, controls);
       row.addEventListener('mouseenter', () => this.onInspectCard?.(entry.card));
-      row.querySelectorAll('button').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          entry.qty += Number(btn.dataset.delta);
-          if (entry.qty <= 0) this.currentDeck.cards.splice(idx, 1);
-          this.renderDeckList();
-        });
-      });
       listEl.appendChild(row);
     });
 
-    totalEl.textContent = total;
+    if (!cards.length && this.currentDeck.cards.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = 'No hay cartas que coincidan con el filtro.';
+      listEl.appendChild(empty);
+    }
   }
 
   renderSavedDecks() {
@@ -210,16 +298,44 @@ export class DeckBuilder {
         .map((l) => l.trim())
         .filter(Boolean);
       const prog = body.querySelector('#import-progress');
-      prog.textContent = `Importando ${lines.length} líneas...`;
-
-      for (const line of lines) {
+      const button = body.querySelector('#btn-run-import');
+      button.disabled = true;
+      const entries = lines.map((line) => {
         const match = line.match(/^(\d+)x?\s+(.+)$/i);
-        const qty = match ? parseInt(match[1], 10) : 1;
-        const name = match ? match[2] : line;
-        const card = await fetchCardByName(name);
-        if (card) this.addCardToDeck(card, qty);
+        return { qty: match ? Number.parseInt(match[1], 10) : 1, name: match ? match[2] : line };
+      });
+      const merged = new Map();
+      entries.forEach(({ qty, name }) => merged.set(name.toLowerCase(), { qty: Math.max(1, qty), name }));
+      const items = [...merged.values()];
+      let imported = 0;
+      const missing = [];
+      for (let index = 0; index < items.length; index++) {
+        const { qty, name } = items[index];
+        prog.textContent = `Buscando carta ${index + 1}/${items.length}: ${name}`;
+        try {
+          const card = await fetchCardByName(name);
+          if (card) {
+            this.addCardToDeck(card, Math.min(99, qty));
+            imported++;
+          } else missing.push(name);
+        } catch {
+          missing.push(name);
+        }
       }
-      overlay.classList.add('hidden');
+      if (imported) {
+        const nameInput = document.getElementById('deck-name-input');
+        this.currentDeck.name = nameInput.value.trim() || this.currentDeck.name;
+        this.decks[this.currentDeck.id] = structuredClone(this.currentDeck);
+        this.saveDecksToStorage();
+      }
+      if (missing.length) {
+        prog.textContent = `Agregué ${imported} cartas. No encontré: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` y ${missing.length - 5} más` : ''}. Podés corregirlas e importar otra vez.`;
+        button.disabled = false;
+        button.textContent = 'Reintentar importación';
+      } else {
+        prog.textContent = `Listo: agregué ${imported} cartas distintas al mazo.`;
+        setTimeout(() => overlay.classList.add('hidden'), 900);
+      }
     });
   }
 }
