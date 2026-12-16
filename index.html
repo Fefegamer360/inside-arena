@@ -119,11 +119,19 @@
 
           <!-- Hand -->
           <div class="hand-container">
-            <div class="hand-header">
-              <span>Tu Mano (<span id="count-hand">0</span>)</span>
-              <span class="hint">Clic para jugar al campo • Clic derecho para opciones</span>
+            <div class="mobile-deck-control">
+              <button id="mobile-deck-draw" class="mobile-deck-pile" type="button" aria-label="Robar una carta del mazo">
+                <span class="deck-stack-art" aria-hidden="true"><span></span><span></span><span>IA</span></span>
+                <span class="mobile-deck-label">Mazo <strong id="mobile-count-library">0</strong></span>
+              </button>
             </div>
-            <div id="player-hand" class="player-hand"></div>
+            <div class="hand-content">
+              <div class="hand-header">
+                <span>Tu Mano (<span id="count-hand">0</span>)</span>
+                <span class="hint">Tocá una carta para jugarla</span>
+              </div>
+              <div id="player-hand" class="player-hand"></div>
+            </div>
           </div>
         </div>
 
