@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261217-5" />
+  <link rel="stylesheet" href="styles/main.css?v=20261217-7" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Tesseract.js for Camera Card OCR -->
@@ -38,65 +38,70 @@
       <div class="tabletop-layout">
         <!-- Left Sidebar: Player Stats & Zones -->
         <aside class="tabletop-sidebar">
-          <div class="panel-card">
-            <h3>Jugador</h3>
-            <div class="life-widget">
-              <button class="btn-icon" id="life-minus-5">-5</button>
-              <button class="btn-icon" id="life-minus-1">-1</button>
-              <span id="player-life" class="life-total">40</span>
-              <button class="btn-icon" id="life-plus-1">+1</button>
-              <button class="btn-icon" id="life-plus-5">+5</button>
-            </div>
-            <div class="mini-counters">
-              <div class="mini-counter">
-                <span>☠️ Veneno</span>
-                <div>
-                  <button class="btn-xs" data-counter="poison" data-delta="-1">-</button>
-                  <strong id="counter-poison">0</strong>
-                  <button class="btn-xs" data-counter="poison" data-delta="1">+</button>
+          <details class="mobile-game-controls" open>
+            <summary class="mobile-game-controls-toggle">Controles de juego <span aria-hidden="true">⌄</span></summary>
+            <div class="mobile-game-controls-content">
+              <div class="panel-card">
+                <h3>Jugador</h3>
+                <div class="life-widget">
+                  <button class="btn-icon" id="life-minus-5">-5</button>
+                  <button class="btn-icon" id="life-minus-1">-1</button>
+                  <span id="player-life" class="life-total">40</span>
+                  <button class="btn-icon" id="life-plus-1">+1</button>
+                  <button class="btn-icon" id="life-plus-5">+5</button>
+                </div>
+                <div class="mini-counters">
+                  <div class="mini-counter">
+                    <span>☠️ Veneno</span>
+                    <div>
+                      <button class="btn-xs" data-counter="poison" data-delta="-1">-</button>
+                      <strong id="counter-poison">0</strong>
+                      <button class="btn-xs" data-counter="poison" data-delta="1">+</button>
+                    </div>
+                  </div>
+                  <div class="mini-counter">
+                    <span>⚡ Energía</span>
+                    <div>
+                      <button class="btn-xs" data-counter="energy" data-delta="-1">-</button>
+                      <strong id="counter-energy">0</strong>
+                      <button class="btn-xs" data-counter="energy" data-delta="1">+</button>
+                    </div>
+                  </div>
+                  <div class="mini-counter">
+                    <span>🛡️ Cmdr Tax</span>
+                    <div>
+                      <button class="btn-xs" data-counter="tax" data-delta="-2">-</button>
+                      <strong id="counter-tax">0</strong>
+                      <button class="btn-xs" data-counter="tax" data-delta="2">+</button>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="mini-counter">
-                <span>⚡ Energía</span>
-                <div>
-                  <button class="btn-xs" data-counter="energy" data-delta="-1">-</button>
-                  <strong id="counter-energy">0</strong>
-                  <button class="btn-xs" data-counter="energy" data-delta="1">+</button>
-                </div>
-              </div>
-              <div class="mini-counter">
-                <span>🛡️ Cmdr Tax</span>
-                <div>
-                  <button class="btn-xs" data-counter="tax" data-delta="-2">-</button>
-                  <strong id="counter-tax">0</strong>
-                  <button class="btn-xs" data-counter="tax" data-delta="2">+</button>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <div class="panel-card">
-            <h3>Mazo Activo</h3>
-            <select id="active-deck-select" class="input-select">
-              <option value="">-- Seleccionar mazo --</option>
-            </select>
-            <div class="btn-grid">
-              <button id="btn-load-deck-table" class="btn primary">Cargar en Mesa</button>
-              <button id="btn-shuffle-library" class="btn">🔀 Mezclar</button>
-              <button id="btn-draw-card" class="btn">🃏 Robar 1</button>
-              <button id="btn-draw-7" class="btn">🖐️ Mano (7)</button>
-              <button id="btn-untap-all" class="btn">↻ Enderezar Todo</button>
-              <button id="btn-create-token" class="btn">✨ Crear Token</button>
-            </div>
-          </div>
+              <div class="panel-card">
+                <h3>Mazo Activo</h3>
+                <select id="active-deck-select" class="input-select">
+                  <option value="">-- Seleccionar mazo --</option>
+                </select>
+                <div class="btn-grid">
+                  <button id="btn-load-deck-table" class="btn primary">Cargar en Mesa</button>
+                  <button id="btn-shuffle-library" class="btn">🔀 Mezclar</button>
+                  <button id="btn-draw-card" class="btn">🃏 Robar 1</button>
+                  <button id="btn-draw-7" class="btn">🖐️ Mano (7)</button>
+                  <button id="btn-untap-all" class="btn">↻ Enderezar Todo</button>
+                  <button id="btn-create-token" class="btn">✨ Crear Token</button>
+                </div>
+              </div>
 
-          <div class="panel-card zones-summary">
-            <h3>Zonas</h3>
-            <div class="zone-pill" id="zone-library-btn">📚 Mazo: <strong id="count-library">0</strong></div>
-            <div class="zone-pill" id="zone-graveyard-btn">🪦 Cementerio: <strong id="count-graveyard">0</strong></div>
-            <div class="zone-pill" id="zone-exile-btn">🌀 Exilio: <strong id="count-exile">0</strong></div>
-            <div class="zone-pill" id="zone-command-btn">👑 Comandante: <strong id="count-command">0</strong></div>
-          </div>
+              <div class="panel-card zones-summary">
+                <h3>Zonas</h3>
+                <div class="zone-pill" id="zone-library-btn">📚 Mazo: <strong id="count-library">0</strong></div>
+                <div class="zone-pill" id="zone-graveyard-btn">🪦 Cementerio: <strong id="count-graveyard">0</strong></div>
+                <div class="zone-pill" id="zone-exile-btn">🌀 Exilio: <strong id="count-exile">0</strong></div>
+                <div class="zone-pill" id="zone-command-btn">👑 Comandante: <strong id="count-command">0</strong></div>
+              </div>
+            </div>
+          </details>
         </aside>
 
         <!-- Center: Opponent + Battlefield + Hand -->
@@ -411,6 +416,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261217-5"></script>
+  <script type="module" src="js/app.js?v=20261217-7"></script>
 </body>
 </html>

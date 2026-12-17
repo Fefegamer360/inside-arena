@@ -228,6 +228,15 @@ body {
   overflow-y: auto;
 }
 
+.mobile-game-controls,
+.mobile-game-controls-content {
+  display: contents;
+}
+
+.mobile-game-controls-toggle {
+  display: none;
+}
+
 .life-widget {
   display: flex;
   align-items: center;
@@ -1384,6 +1393,7 @@ body {
 
   /* Fit each tab inside 100% height without page scroll */
   .tabletop-layout {
+    position: relative;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
@@ -1393,7 +1403,95 @@ body {
     padding: 0.35rem 0.45rem 0.55rem;
   }
 
-  .tabletop-sidebar { display: none; }
+  .tabletop-sidebar {
+    display: block;
+    position: absolute;
+    top: 7rem;
+    right: 0.65rem;
+    z-index: 20;
+    width: auto;
+    overflow: visible;
+  }
+
+  .mobile-game-controls {
+    display: block;
+  }
+
+  .mobile-game-controls-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 38px;
+    padding: 0.45rem 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 12px;
+    color: var(--text);
+    background: linear-gradient(145deg, rgba(247, 250, 255, 0.12), rgba(27, 33, 44, 0.68));
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32), inset 0 1px rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(5px) saturate(150%) url(#liquid-glass-refraction);
+    -webkit-backdrop-filter: blur(5px) saturate(150%);
+    cursor: pointer;
+    list-style: none;
+    touch-action: manipulation;
+  }
+
+  .mobile-game-controls-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-game-controls[open] .mobile-game-controls-toggle span {
+    transform: rotate(180deg);
+  }
+
+  .mobile-game-controls-toggle span {
+    transition: transform 150ms ease;
+  }
+
+  .mobile-game-controls-content {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    display: grid;
+    width: min(340px, calc(100vw - 1.3rem));
+    max-height: min(62dvh, 520px);
+    gap: 0.45rem;
+    overflow-y: auto;
+    padding: 0.45rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 16px;
+    background: rgba(15, 20, 29, 0.9);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(5px) saturate(155%) url(#liquid-glass-refraction);
+    -webkit-backdrop-filter: blur(5px) saturate(155%);
+  }
+
+  .mobile-game-controls-content .panel-card {
+    padding: 0.65rem;
+  }
+
+  .mobile-game-controls-content h3 {
+    margin-bottom: 0.4rem;
+  }
+
+  .mobile-game-controls-content .life-widget {
+    margin-bottom: 0.4rem;
+  }
+
+  .mobile-game-controls-content .zones-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mobile-game-controls-content .zones-summary h3 {
+    grid-column: 1 / -1;
+  }
+
+  .mobile-game-controls-content .zone-pill {
+    padding: 0.38rem 0.45rem;
+    font-size: 0.74rem;
+  }
+
   .tabletop-inspector {
     display: none;
   }

@@ -6,6 +6,16 @@ import { RulesViewer } from './rules.js';
 
 // Tab Navigation + Touch-slide selector on mobile dock
 const navTabs = document.querySelector('.nav-tabs');
+const mobileGameControls = document.querySelector('.mobile-game-controls');
+const mobileGameControlsMedia = window.matchMedia('(max-width: 768px)');
+const syncGameControlsForViewport = () => {
+  if (!mobileGameControls) return;
+  if (mobileGameControlsMedia.matches) mobileGameControls.removeAttribute('open');
+  else mobileGameControls.setAttribute('open', '');
+};
+syncGameControlsForViewport();
+mobileGameControlsMedia.addEventListener('change', syncGameControlsForViewport);
+
 function activateTab(btn) {
   if (!btn || !btn.classList.contains('tab-btn')) return;
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
