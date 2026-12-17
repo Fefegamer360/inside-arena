@@ -94,7 +94,18 @@ export class Accounts {
         import(`https://www.gstatic.com/firebasejs/${version}/firebase-firestore.js`),
         import(`https://www.gstatic.com/firebasejs/${version}/firebase-database.js`),
       ]);
-      this.firebase = { ...appSdk, ...authSdk, ...firestoreSdk, ...databaseSdk };
+      this.firebase = {
+        ...appSdk,
+        ...authSdk,
+        ...databaseSdk,
+        ...firestoreSdk,
+        onDisconnect: databaseSdk.onDisconnect,
+        onValue: databaseSdk.onValue,
+        ref: databaseSdk.ref,
+        remove: databaseSdk.remove,
+        serverTimestampRealtime: databaseSdk.serverTimestamp,
+        set: databaseSdk.set,
+      };
       const app = appSdk.initializeApp(FIREBASE_CONFIG);
       this.auth = authSdk.getAuth(app);
       this.db = firestoreSdk.getFirestore(app);
@@ -461,7 +472,13 @@ export class Accounts {
   }
 
   async startPresence() {
-    const { onValue, onDisconnect, ref, serverTimestamp, set } = this.firebase;
+    const {
+      onValue,
+      onDisconnect,
+      ref,
+      serverTimestampRealtime,
+      set,
+    } = this.firebase;
     const connectedRef = ref(this.realtimeDb, '.info/connected');
     const sessionRef = ref(this.realtimeDb, `status/${this.user.uid}/${this.sessionId}`);
     this.stopConnectionListener?.();
@@ -469,7 +486,7 @@ export class Accounts {
       if (snapshot.val() !== true || !this.user) return;
       try {
         await onDisconnect(sessionRef).remove();
-        await set(sessionRef, { state: 'online', lastChanged: serverTimestamp() });
+        await set(sessionRef, { state: 'online', lastChanged: serverTimestampRealtime() });
       } catch (error) {
         this.setActionStatus(`No se pudo actualizar tu estado en línea: ${messageFrom(error)}`, true);
       }
