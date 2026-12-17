@@ -12,6 +12,11 @@ service cloud.firestore {
         : secondUid + '_' + firstUid;
     }
 
+    function pairIncludesUser(pairId, userId) {
+      return pairId.matches('^' + userId + '_.*$')
+        || pairId.matches('^.*_' + userId + '$');
+    }
+
     function friends(firstUid, secondUid) {
       return exists(/databases/$(database)/documents/users/$(firstUid)/friends/$(secondUid));
     }
@@ -64,7 +69,11 @@ service cloud.firestore {
     }
 
     match /friendRequests/{requestId} {
-      allow read: if signedIn()
+      allow get: if signedIn() && (
+        pairIncludesUser(requestId, request.auth.uid)
+        || request.auth.uid in [resource.data.fromUid, resource.data.toUid]
+      );
+      allow list: if signedIn()
         && request.auth.uid in [resource.data.fromUid, resource.data.toUid];
       allow create: if signedIn()
         && requestId == pairKey(request.resource.data.fromUid, request.resource.data.toUid)
