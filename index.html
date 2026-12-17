@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261217-4" />
+  <link rel="stylesheet" href="styles/main.css?v=20261217-5" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Tesseract.js for Camera Card OCR -->
@@ -213,8 +213,9 @@
       <div class="deckbuilder-layout">
         <!-- Search Scryfall -->
         <div class="db-search-pane">
+          <h3 class="mobile-search-title">Buscar cartas en Scryfall</h3>
           <div class="search-bar">
-            <input type="text" id="scryfall-query" class="input-text" placeholder="Buscar en Scryfall (ej: lightning bolt, t:creature c:red cmc<=3)..." />
+            <input type="text" id="scryfall-query" class="input-text" aria-label="Buscar cartas en Scryfall" placeholder="Nombre o texto de carta..." />
             <select id="card-search-language" class="input-select" aria-label="Idioma del nombre de carta">
               <option value="all">Todos los idiomas</option>
               <option value="es">Nombre en español</option>
