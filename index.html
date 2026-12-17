@@ -101,6 +101,20 @@
 
         <!-- Center: Opponent + Battlefield + Hand -->
         <div class="play-area">
+          <div class="turn-controls panel-card" aria-live="polite">
+            <div>
+              <span class="muted">Turno</span>
+              <strong id="turn-number">1</strong>
+            </div>
+            <div>
+              <span class="muted">Fase</span>
+              <strong id="phase-name">Primera fase principal</strong>
+            </div>
+            <div class="turn-actions">
+              <button id="btn-next-phase" class="btn-sm primary">Siguiente fase</button>
+              <button id="btn-end-turn" class="btn-sm">Terminar turno</button>
+            </div>
+          </div>
           <!-- Opponent mini-bar (visible when connected) -->
           <div id="opponent-bar" class="opponent-bar hidden">
             <div class="opp-info">
@@ -158,6 +172,10 @@
         <div class="db-search-pane">
           <div class="search-bar">
             <input type="text" id="scryfall-query" class="input-text" placeholder="Buscar en Scryfall (ej: lightning bolt, t:creature c:red cmc<=3)..." />
+            <select id="card-search-language" class="input-select" aria-label="Idioma del nombre de carta">
+              <option value="all">Todos los idiomas</option>
+              <option value="es">Nombre en español</option>
+            </select>
             <button id="btn-scryfall-search" class="btn primary">🔍 Buscar</button>
           </div>
           <div class="search-filters">
@@ -317,6 +335,8 @@
   <!-- Context Menu for Cards -->
   <div id="card-context-menu" class="context-menu hidden">
     <button data-action="tap">↻ Girar / Enderezar</button>
+    <button data-action="attack">⚔️ Declarar / quitar ataque</button>
+    <button data-action="block">🛡️ Declarar / quitar bloqueo</button>
     <button data-action="flip">🔄 Dar vuelta</button>
     <button data-action="counter-plus">➕ Agregar Contador +1/+1</button>
     <button data-action="counter-minus">➖ Quitar Contador</button>
@@ -337,12 +357,12 @@
     </div>
   </div>
 
-  <!-- SVG Liquid Glass Refraction Filter (no chromatic aberration) -->
+  <!-- Subtle liquid-glass refraction for desktop surfaces and the mobile dock. -->
   <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
     <defs>
-      <filter id="liquid-glass-refraction" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.025 0.035" numOctaves="1" seed="3" result="noise" />
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G" />
+      <filter id="liquid-glass-refraction" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.022" numOctaves="2" seed="3" result="noise" />
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="16" xChannelSelector="R" yChannelSelector="G" />
       </filter>
     </defs>
   </svg>

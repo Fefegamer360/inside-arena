@@ -17,6 +17,21 @@ export async function searchScryfall(query) {
   return (data.data || []).slice(0, 40).map(normalizeCard);
 }
 
+/** Search Spanish print names while keeping the card's canonical Oracle name. */
+export async function searchCardsByPrintedName(query, language = 'es') {
+  const clean = query.trim();
+  if (!clean) return [];
+  const scryfallQuery = `lang:${language} name:"${clean.replace(/["\\]/g, '\\$&')}"`;
+  const url = `${SCRYFALL_BASE}/cards/search?q=${encodeURIComponent(scryfallQuery)}&unique=prints`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    if (res.status === 404) return [];
+    throw new Error(`Scryfall error: ${res.status}`);
+  }
+  const data = await res.json();
+  return (data.data || []).slice(0, 40).map(normalizeCard);
+}
+
 /**
  * Fuzzy lookup by card name (ideal for OCR / text import).
  * @param {string} name
@@ -31,6 +46,22 @@ export async function fetchCardByName(name, { exact = false } = {}) {
   if (!res.ok) return null;
   const card = await res.json();
   return normalizeCard(card);
+}
+
+/** Resolve a localized printed name to its canonical card entry. */
+export async function fetchCardByPrintedName(name, language = 'es') {
+  const clean = name.trim();
+  if (!clean) return null;
+  const cards = await searchCardsByPrintedName(clean, language);
+  const normalizeName = (value) => value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase(language)
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const target = normalizeName(clean);
+  return cards.find((card) => normalizeName(card.printed_name || '') === target) || null;
 }
 
 /** Return Scryfall's name suggestions for OCR text without accepting a fuzzy match blindly. */
@@ -61,6 +92,8 @@ export function normalizeCard(raw) {
   return {
     id: raw.id,
     name: raw.name,
+    printed_name: raw.printed_name || face.printed_name || null,
+    lang: raw.lang || null,
     mana_cost: raw.mana_cost || face.mana_cost || '',
     type_line: raw.type_line || face.type_line || '',
     oracle_text: raw.oracle_text || face.oracle_text || '',

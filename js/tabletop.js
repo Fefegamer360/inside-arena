@@ -12,7 +12,23 @@ export class Tabletop {
       graveyard: [],
       exile: [],
       command: [],
+      turnNumber: 1,
+      phaseIndex: 3,
+      phaseName: 'Primera fase principal',
+      landPlayed: 0,
+      gameStarted: false,
+      turnStartedDraw: false,
     };
+    this.phases = [
+      'Paso de enderezar',
+      'Paso de mantenimiento',
+      'Paso de robar',
+      'Primera fase principal',
+      'Fase de combate',
+      'Segunda fase principal',
+      'Paso final',
+      'Paso de limpieza',
+    ];
 
     this.contextTargetUid = null;
     this.bindUI();
@@ -39,6 +55,8 @@ export class Tabletop {
       handCount: this.state.hand.length,
       libraryCount: this.state.library.length,
       battlefield: this.state.battlefield,
+      turnNumber: this.state.turnNumber,
+      phaseName: this.state.phaseName,
     };
   }
 
@@ -55,6 +73,9 @@ export class Tabletop {
         const key = btn.dataset.counter;
         const delta = Number(btn.dataset.delta);
         this.state.counters[key] = Math.max(0, this.state.counters[key] + delta);
+        if (key === 'poison' && this.state.counters.poison >= 10) {
+          this.log('Pierdes la partida: tienes diez o más contadores de veneno.');
+        }
         this.emitChange();
       });
     });
@@ -66,6 +87,8 @@ export class Tabletop {
     document.getElementById('mobile-deck-draw')?.addEventListener('click', () => this.drawCards(1));
     document.getElementById('btn-untap-all').addEventListener('click', () => this.untapAll());
     document.getElementById('btn-create-token').addEventListener('click', () => this.createToken());
+    document.getElementById('btn-next-phase')?.addEventListener('click', () => this.nextPhase());
+    document.getElementById('btn-end-turn')?.addEventListener('click', () => this.endTurn());
 
     // Zone modals
     document.getElementById('zone-graveyard-btn').addEventListener('click', () => this.openZoneModal('Cementerio', 'graveyard'));
@@ -88,6 +111,7 @@ export class Tabletop {
   changeLife(delta) {
     this.state.life += delta;
     this.log(`Vida ${delta > 0 ? '+' : ''}${delta} → ${this.state.life}`);
+    if (this.state.life <= 0) this.log('Acción basada en estado: pierdes la partida con 0 vidas o menos.');
     this.emitChange();
   }
 
@@ -99,6 +123,12 @@ export class Tabletop {
     this.state.graveyard = [];
     this.state.exile = [];
     this.state.command = [];
+    this.state.turnNumber = 1;
+    this.state.phaseIndex = 3;
+    this.state.phaseName = this.phases[3];
+    this.state.landPlayed = 0;
+    this.state.gameStarted = false;
+    this.state.turnStartedDraw = false;
 
     deck.cards.forEach((entry) => {
       for (let i = 0; i < entry.qty; i++) {
@@ -124,19 +154,180 @@ export class Tabletop {
   }
 
   drawCards(count = 1) {
+    if (count === 1 && this.state.gameStarted && this.state.phaseIndex !== 2) {
+      this.log('No puedes robar fuera del paso de robar.');
+      this.emitChange();
+      return;
+    }
+    if (count === 7 && this.state.gameStarted) {
+      this.log('La mano inicial solo puede prepararse antes de comenzar la partida.');
+      this.emitChange();
+      return;
+    }
     for (let i = 0; i < count; i++) {
-      if (this.state.library.length === 0) break;
+      if (this.state.library.length === 0) {
+        this.log('Pierdes la partida: intentaste robar con la biblioteca vacía.');
+        break;
+      }
       const item = this.state.library.pop();
       this.state.hand.push(item);
     }
-    this.log(`Robaste ${count} carta(s).`);
+    if (count === 7) {
+      this.state.gameStarted = true;
+      this.state.phaseIndex = 3;
+      this.state.phaseName = this.phases[3];
+      this.log('Mano inicial preparada: comienzas en la primera fase principal.');
+    } else {
+      this.state.turnStartedDraw = true;
+      this.log('Robaste 1 carta.');
+    }
+    this.checkStateBasedActions();
     this.emitChange();
   }
 
   untapAll() {
+    if (this.state.phaseIndex !== 0) {
+      this.log('Solo puedes enderezar todos tus permanentes en el paso de enderezar.');
+      this.emitChange();
+      return;
+    }
     this.state.battlefield.forEach((c) => (c.tapped = false));
     this.log('Todo enderezado.');
     this.emitChange();
+  }
+
+  nextPhase() {
+    if (!this.state.gameStarted) {
+      this.log('Primero prepara la mano inicial.');
+      this.emitChange();
+      return;
+    }
+
+    if (this.state.phaseIndex === 7) {
+      this.endTurn();
+      return;
+    }
+
+    if (this.state.phaseIndex === 6) {
+      this.cleanupTurn();
+    }
+    if (this.state.phaseIndex === 4) {
+      this.resolveCombatDamage();
+    }
+
+    this.state.phaseIndex += 1;
+    this.state.phaseName = this.phases[this.state.phaseIndex];
+
+    if (this.state.phaseIndex === 0) {
+      this.state.battlefield.forEach((c) => {
+        c.tapped = false;
+        c.attacking = false;
+        c.blocking = false;
+        c.enteredThisTurn = false;
+      });
+    } else if (this.state.phaseIndex === 2) {
+      this.state.turnStartedDraw = false;
+      if (this.state.turnNumber === 1) this.log('El jugador que comienza no roba en su primer turno.');
+    } else if (this.state.phaseIndex === 7) {
+      this.cleanupTurn();
+    }
+
+    this.checkStateBasedActions();
+    this.log(`Fase: ${this.state.phaseName}.`);
+    this.emitChange();
+  }
+
+  endTurn() {
+    if (!this.state.gameStarted) return;
+    this.state.phaseIndex = 6;
+    this.state.phaseName = this.phases[6];
+    this.cleanupTurn();
+    this.state.turnNumber += 1;
+    this.state.phaseIndex = 0;
+    this.state.phaseName = this.phases[0];
+    this.state.landPlayed = 0;
+    this.state.turnStartedDraw = false;
+    this.state.battlefield.forEach((c) => {
+      c.tapped = false;
+      c.attacking = false;
+      c.blocking = false;
+      c.enteredThisTurn = false;
+    });
+    this.log(`Terminó el turno ${this.state.turnNumber - 1}. Comienza el turno ${this.state.turnNumber}.`);
+    this.emitChange();
+  }
+
+  cleanupTurn() {
+    if (this.state.hand.length > 7) {
+      const discarded = this.state.hand.length - 7;
+      const dropped = this.state.hand.splice(7);
+      dropped.forEach((item) => this.state.graveyard.push(item));
+      this.log(`Limpieza: descartaste ${discarded} carta(s) hasta tener siete.`);
+    }
+    this.state.battlefield.forEach((c) => {
+      c.attacking = false;
+      c.blocking = false;
+      c.enteredThisTurn = false;
+    });
+    this.state.battlefield.forEach((c) => {
+      c.damageMarked = 0;
+    });
+  }
+
+  resolveCombatDamage() {
+    const attackers = this.state.battlefield.filter((c) => c.attacking);
+    const blockers = this.state.battlefield.filter((c) => c.blocking);
+    if (!attackers.length) {
+      this.log('Fin del combate: no hubo atacantes.');
+      return;
+    }
+
+    for (const attacker of attackers) {
+      const power = this.getCreaturePower(attacker.card);
+      if (power <= 0) continue;
+      if (blockers.length) {
+        const blocker = blockers.shift();
+        blocker.damageMarked = (blocker.damageMarked || 0) + power;
+        const attackerBlockerPower = this.getCreaturePower(blocker.card);
+        attacker.damageMarked = (attacker.damageMarked || 0) + attackerBlockerPower;
+        this.log(`${attacker.card.name} hizo ${power} de daño a ${blocker.card.name}, y recibió ${attackerBlockerPower}.`);
+      } else {
+        this.state.life -= power;
+        this.log(`${attacker.card.name} hizo ${power} de daño al jugador defensor.`);
+      }
+    }
+    this.checkStateBasedActions();
+  }
+
+  getCreaturePower(card) {
+    const power = String(card.power ?? '').trim();
+    if (!/^\d+$/.test(power)) return 0;
+    return Number(power);
+  }
+
+  checkStateBasedActions() {
+    if (this.state.life <= 0) this.log('Acción basada en estado: pierdes con 0 vidas o menos.');
+    if (this.state.counters.poison >= 10) this.log('Acción basada en estado: pierdes con diez contadores de veneno.');
+
+    for (let i = this.state.battlefield.length - 1; i >= 0; i -= 1) {
+      const bfCard = this.state.battlefield[i];
+      const typeLine = (bfCard.card.type_line || '').toLower();
+      if (!typeLine.includes('creature')) continue;
+      const toughness = this.getCreatureToughness(bfCard.card);
+      const lethalMarkedDamage = toughness !== null && (bfCard.damageMarked || 0) >= toughness;
+      if ((toughness !== null && toughness <= 0) || lethalMarkedDamage) {
+        this.state.battlefield.splice(i, 1);
+        this.state.graveyard.push({ uid: bfCard.uid, card: bfCard.card });
+        this.log(`${bfCard.card.name} fue al cementerio por resistencia 0 o menos.`);
+      }
+    }
+  }
+
+  getCreatureToughness(card) {
+    if (!card.power && !card.toughness) return null;
+    const toughness = String(card.toughness ?? '').trim();
+    if (!/^\d+$/.test(toughness)) return null;
+    return Number(toughness);
   }
 
   createToken() {
@@ -161,16 +352,50 @@ export class Tabletop {
       tapped: false,
       flipped: false,
       counters: 0,
+      enteredThisTurn: true,
+      attacking: false,
+      blocking: false,
+      damageMarked: 0,
     });
     this.log(`Entró al campo: ${card.name}`);
+    this.checkStateBasedActions();
     this.emitChange();
   }
 
   playFromHand(uid) {
     const idx = this.state.hand.findIndex((c) => c.uid === uid);
     if (idx === -1) return;
+    const typeLine = (this.state.hand[idx].card.type_line || '').toLowerCase();
+    const isLand = typeLine.includes('land');
+    const isInstant = typeLine.includes('instant');
+    const isSorcery = typeLine.includes('sorcery');
+    const isMainPhase = this.state.phaseIndex === 3 || this.state.phaseIndex === 5;
+    if (!this.state.gameStarted) {
+      this.log('Prepara primero la mano inicial con el mazo.');
+      return;
+    }
+    if (isLand) {
+      if (!isMainPhase) {
+        this.log('Las tierras solo pueden jugarse durante una fase principal.');
+        return;
+      }
+      if (this.state.landPlayed >= 1) {
+        this.log('Ya jugaste tu única tierra permitida este turno.');
+        return;
+      }
+    } else if (isInstant) {
+      // Instants may be cast whenever the player has priority.
+    } else if (isSorcery || typeLine.includes('creature') || typeLine.includes('artifact') ||
+      typeLine.includes('enchantment') || typeLine.includes('planeswalker') || typeLine.includes('battle')) {
+      if (!isMainPhase) {
+        this.log('Los permanentes y conjuros solo pueden lanzarse en una fase principal.');
+        return;
+      }
+    }
     const [item] = this.state.hand.splice(idx, 1);
+    if (isLand) this.state.landPlayed += 1;
     this.addCardToBattlefield(item.card);
+    this.log(`${isLand ? 'Jugaste la tierra' : 'Lanzaste'} ${item.card.name}.`);
   }
 
   handleContextAction(action) {
@@ -180,10 +405,20 @@ export class Tabletop {
 
     switch (action) {
       case 'tap':
+        if (bfCard.attacking || bfCard.blocking) {
+          this.log('No puedes girar o enderezar una criatura mientras participa en combate.');
+          break;
+        }
         bfCard.tapped = !bfCard.tapped;
         break;
       case 'flip':
         bfCard.flipped = !bfCard.flipped;
+        break;
+      case 'attack':
+        this.toggleAttack(bfCard);
+        break;
+      case 'block':
+        this.toggleBlock(bfCard);
         break;
       case 'counter-plus':
         bfCard.counters += 1;
@@ -209,6 +444,62 @@ export class Tabletop {
         break;
     }
     this.emitChange();
+  }
+
+  toggleAttack(bfCard) {
+    if (this.state.phaseIndex !== 4) {
+      this.log('Solo puedes declarar atacantes durante la fase de combate.');
+      return;
+    }
+    if (bfCard.attacking) {
+      bfCard.attacking = false;
+      bfCard.tapped = false;
+      this.log(`${bfCard.card.name} dejó de atacar.`);
+      return;
+    }
+    const typeLine = (bfCard.card.type_line || '').toLowerCase();
+    const oracle = (bfCard.card.oracle_text || '').toLowerCase();
+    if (!typeLine.includes('creature')) {
+      this.log('Solo las criaturas pueden atacar.');
+      return;
+    }
+    if (bfCard.tapped) {
+      this.log('Una criatura girada no puede atacar.');
+      return;
+    }
+    if (bfCard.enteredThisTurn && !oracle.includes('prisa') && !oracle.includes('hast')) {
+      this.log('Esta criatura sufrió enfermedad de invocación y no puede atacar este turno.');
+      return;
+    }
+    if (oracle.includes('defensor')) {
+      this.log('Una criatura con defensor no puede atacar.');
+      return;
+    }
+    bfCard.attacking = true;
+    bfCard.blocking = false;
+    bfCard.tapped = !oracle.includes('vigilancia') && !oracle.includes('vigilance');
+    this.log(`${bfCard.card.name} fue declarado atacante.`);
+  }
+
+  toggleBlock(bfCard) {
+    if (this.state.phaseIndex !== 4) {
+      this.log('Solo puedes declarar bloqueadoras durante la fase de combate.');
+      return;
+    }
+    const typeLine = (bfCard.card.type_line || '').toLowerCase();
+    if (!typeLine.includes('creature')) {
+      this.log('Solo las criaturas pueden bloquear.');
+      return;
+    }
+    if (bfCard.tapped) {
+      this.log('Una criatura girada no puede bloquear.');
+      return;
+    }
+    bfCard.blocking = !bfCard.blocking;
+    bfCard.attacking = false;
+    this.log(bfCard.blocking
+      ? `${bfCard.card.name} fue declarada bloqueadora.`
+      : `${bfCard.card.name} dejó de bloquear.`);
   }
 
   openZoneModal(titleText, zoneKey) {
@@ -249,6 +540,11 @@ export class Tabletop {
   }
 
   render() {
+    const turnNumberEl = document.getElementById('turn-number');
+    const phaseNameEl = document.getElementById('phase-name');
+    if (turnNumberEl) turnNumberEl.textContent = this.state.turnNumber;
+    if (phaseNameEl) phaseNameEl.textContent = this.state.phaseName;
+
     document.getElementById('player-life').textContent = this.state.life;
     document.getElementById('counter-poison').textContent = this.state.counters.poison;
     document.getElementById('counter-energy').textContent = this.state.counters.energy;
@@ -280,7 +576,7 @@ export class Tabletop {
 
     this.state.battlefield.forEach((bfCard) => {
       const div = document.createElement('div');
-      div.className = `bf-card ${bfCard.tapped ? 'tapped' : ''}`;
+      div.className = `bf-card ${bfCard.tapped ? 'tapped' : ''} ${bfCard.attacking ? 'attacking' : ''} ${bfCard.blocking ? 'blocking' : ''}`;
       div.style.left = `${bfCard.x}px`;
       div.style.top = `${bfCard.y}px`;
       const imgSrc = bfCard.flipped ? bfCard.card.backImage : bfCard.card.image;
@@ -291,7 +587,18 @@ export class Tabletop {
 
       div.addEventListener('mouseenter', () => this.onInspectCard?.(bfCard.card));
       div.addEventListener('dblclick', () => {
-        bfCard.tapped = !bfCard.tapped;
+        if (bfCard.attacking || bfCard.blocking) {
+          this.log('Quita primero la criatura del combate desde el menú contextual.');
+          this.emitChange();
+          return;
+        }
+        if (this.state.phaseIndex === 0) {
+          bfCard.tapped = !bfCard.tapped;
+        } else {
+          this.log('Girar manualmente solo está permitido con el turno en el paso de enderezar.');
+          this.emitChange();
+          return;
+        }
         this.emitChange();
       });
 

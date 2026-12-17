@@ -57,9 +57,12 @@ export class CardScanner {
       else request.resolve(data);
     });
     worker.addEventListener('error', (event) => {
-      const error = new Error(event.message || 'Falló el trabajador de IA local.');
+      const location = event.filename ? `${event.filename}${event.lineno ? `:${event.lineno}` : ''}` : '';
+      const details = [event.message || event.error?.message, location].filter(Boolean).join(' · ');
+      const error = new Error(details || 'Falló el trabajador de IA local.');
       for (const request of this.aiPending.values()) request.reject(error);
       this.aiPending.clear();
+      worker.terminate();
       this.aiWorker = null;
       this.aiLoadedKey = '';
     });
@@ -371,7 +374,7 @@ export class CardScanner {
 
   async getOcrWorker() {
     if (!this.worker) {
-      this.worker = await window.Tesseract.createWorker('eng', 1, {
+      this.worker = await window.Tesseract.createWorker('eng+spa', 1, {
         logger: (message) => {
           if (message.status === 'recognizing text' && Number.isFinite(message.progress)) {
             this.statusEl.textContent = `Leyendo título… ${Math.round(message.progress * 100)}%`;
@@ -416,8 +419,8 @@ export class CardScanner {
         if (useLocalAi && this.aiWorker) {
           try {
             document.getElementById('scanner-ai-status').textContent = `IA local leyendo recorte ${cropIndex + 1}/${crops.length}…`;
-            const image = await new Promise((resolve, reject) => crops[cropIndex].toBlob((blob) => blob ? resolve(blob) : reject(new Error('No se pudo preparar el recorte')), 'image/png'));
-            const output = await this.requestAiWorker('recognize', { image });
+            const image = await createImageBitmap(crops[cropIndex]);
+            const output = await this.requestAiWorker('recognize', { image }, [image]);
             const text = output.text || '';
             if (text.trim()) readings.push({ text, confidence: 85, source: 'TrOCR' });
           } catch (error) {
@@ -436,7 +439,7 @@ export class CardScanner {
   cleanOcrText(text) {
     return text
       .replace(/[|_~`^*<>]/g, ' ')
-      .replace(/[^a-zA-Z0-9\s,'’:&!?-]/g, ' ')
+      .replace(/[^a-zA-ZÀ-ÖØ-öø-ÿ0-9\s,'’:&!?-]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -474,20 +477,44 @@ export class CardScanner {
   }
 
   similarity(left, right) {
-    const a = left.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const b = right.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalize = (value) => value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const normalizedLeft = normalize(left);
+    const normalizedRight = normalize(right);
+    const a = normalizedLeft.replace(/\s/g, '');
+    const b = normalizedRight.replace(/\s/g, '');
     if (!a || !b) return 0;
-    const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+    let previousPrevious = null;
+    let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
     for (let i = 1; i <= a.length; i++) {
-      let diagonal = row[0];
-      row[0] = i;
+      const current = [i];
       for (let j = 1; j <= b.length; j++) {
-        const above = row[j];
-        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-        diagonal = above;
+        const substitution = previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+        let distance = Math.min(previous[j] + 1, current[j - 1] + 1, substitution);
+        if (
+          previousPrevious &&
+          i > 1 &&
+          j > 1 &&
+          a[i - 1] === b[j - 2] &&
+          a[i - 2] === b[j - 1]
+        ) {
+          distance = Math.min(distance, previousPrevious[j - 2] + 1);
+        }
+        current.push(distance);
       }
+      previousPrevious = previous;
+      previous = current;
     }
-    return 1 - row[b.length] / Math.max(a.length, b.length);
+    const editScore = 1 - previous[b.length] / Math.max(a.length, b.length);
+    const leftWords = new Set(normalizedLeft.split(' '));
+    const rightWords = new Set(normalizedRight.split(' '));
+    const sharedWords = [...leftWords].filter((word) => rightWords.has(word)).length;
+    const tokenScore = (2 * sharedWords) / (leftWords.size + rightWords.size);
+    return Math.max(editScore, tokenScore * 0.9);
   }
 
   async resolveReadings(readings) {
@@ -500,34 +527,47 @@ export class CardScanner {
 
     this.statusEl.textContent = `Texto leído: “${nameCandidates[0].text}”. Buscando nombres parecidos…`;
     const matches = new Map();
-    for (const candidate of nameCandidates.slice(0, 3)) {
-      let suggestions = [];
+    let fuzzyLookupWarning = '';
+    for (const candidate of nameCandidates.slice(0, 5)) {
+      let suggestions = new Set();
       try {
-        suggestions = await suggestCardNames(candidate.text);
+        suggestions = new Set(await suggestCardNames(candidate.text));
       } catch (error) {
         this.statusEl.textContent = `No se pudo consultar Scryfall: ${error.message}. Probá el buscador manual.`;
         return;
       }
-      if (!suggestions.length) {
-        let fuzzyCard = null;
-        try { fuzzyCard = await fetchCardByName(candidate.text); } catch { /* Try other OCR candidates. */ }
-        if (fuzzyCard) suggestions = [fuzzyCard.name];
+      try {
+        const fuzzyCard = await fetchCardByName(candidate.text);
+        if (fuzzyCard) suggestions.add(fuzzyCard.name);
+      } catch (error) {
+        fuzzyLookupWarning = error.message || String(error);
       }
       for (const name of suggestions) {
         const score = this.similarity(candidate.text, name);
         const existing = matches.get(name);
-        if (!existing || existing.score < score) matches.set(name, { name, score, source: candidate.text });
+        if (!existing) {
+          matches.set(name, { name, score, source: candidate.text, evidence: new Set([candidate.text]) });
+        } else {
+          existing.evidence.add(candidate.text);
+          if (existing.score < score) {
+            existing.score = score;
+            existing.source = candidate.text;
+          }
+        }
       }
     }
-    const sortedMatches = [...matches.values()].sort((a, b) => b.score - a.score);
-    const plausible = sortedMatches.filter((match) => match.score >= (match.name.length < 8 ? 0.48 : 0.38)).slice(0, 6);
+    const sortedMatches = [...matches.values()]
+      .map((match) => ({ ...match, score: Math.min(1, match.score + Math.min(match.evidence.size - 1, 2) * 0.025) }))
+      .sort((a, b) => b.score - a.score);
+    const plausible = sortedMatches.filter((match) => match.score >= (match.name.length < 8 ? 0.48 : 0.42)).slice(0, 6);
+    const warning = fuzzyLookupWarning ? ` La búsqueda flexible de respaldo falló: ${fuzzyLookupWarning}.` : '';
     if (!plausible.length) {
       this.resultEl.innerHTML = `<p class="muted">Leí “${this.escapeHtml(nameCandidates[0].text)}”, pero Scryfall no encontró nombres parecidos. Corregí el texto en el buscador manual.</p>`;
-      this.statusEl.textContent = 'No encontré una sugerencia clara. Podés corregir el nombre manualmente.';
+      this.statusEl.textContent = `No encontré una sugerencia clara. Podés corregir el nombre manualmente.${warning}`;
       return;
     }
     plausible.sort((a, b) => b.score - a.score);
-    this.statusEl.textContent = `Texto: “${nameCandidates[0].text}”${nameCandidates[0].source === 'TrOCR' ? ' · TrOCR' : ''}. Hay ${plausible.length} coincidencias; confirmá la correcta.`;
+    this.statusEl.textContent = `Texto: “${nameCandidates[0].text}”${nameCandidates[0].source === 'TrOCR' ? ' · TrOCR' : ''}. Hay ${plausible.length} coincidencias; confirmá la correcta.${warning}`;
     this.renderCandidateChoices(plausible);
   }
 
