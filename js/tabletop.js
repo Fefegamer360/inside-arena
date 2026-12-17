@@ -761,12 +761,68 @@ export class Tabletop {
     this.state.hand.forEach((item) => {
       const div = document.createElement('div');
       div.className = 'hand-card draggable-card';
-      div.draggable = true;
+      div.draggable = false;
       div.innerHTML = `<img src="${item.card.image}" alt="${item.card.name}" />`;
+      div.querySelector('img').draggable = false;
       div.addEventListener('mouseenter', () => this.onInspectCard?.(item.card));
-      div.addEventListener('dragstart', (event) => {
-        event.dataTransfer.setData('text/card-uid', item.uid);
-        event.dataTransfer.effectAllowed = 'move';
+      div.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        const cardBounds = div.getBoundingClientRect();
+        const offsetX = event.clientX - cardBounds.left;
+        const offsetY = event.clientY - cardBounds.top;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const battlefield = document.getElementById('battlefield');
+        let dragging = false;
+        let preview = null;
+
+        const onMove = (moveEvent) => {
+          if (!dragging && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 8) {
+            dragging = true;
+            preview = div.cloneNode(true);
+            preview.classList.add('hand-card-drag-preview');
+            preview.style.width = `${cardBounds.width}px`;
+            preview.style.height = `${cardBounds.height}px`;
+            preview.style.transform = 'scale(1.05) rotate(-2deg)';
+            document.body.appendChild(preview);
+            div.classList.add('dragging');
+          }
+          if (!dragging) return;
+          moveEvent.preventDefault();
+          preview.style.left = `${moveEvent.clientX - offsetX}px`;
+          preview.style.top = `${moveEvent.clientY - offsetY}px`;
+          const bounds = battlefield.getBoundingClientRect();
+          const overField = moveEvent.clientX >= bounds.left && moveEvent.clientX <= bounds.right &&
+            moveEvent.clientY >= bounds.top && moveEvent.clientY <= bounds.bottom;
+          battlefield.classList.toggle('drop-target', overField);
+        };
+
+        const finishDrag = (upEvent, cancelled = false) => {
+          window.removeEventListener('pointermove', onMove, true);
+          window.removeEventListener('pointerup', onPointerUp, true);
+          window.removeEventListener('pointercancel', onPointerCancel, true);
+          div.classList.remove('dragging');
+          preview?.remove();
+          battlefield.classList.remove('drop-target');
+          if (!dragging) return;
+          this.suppressHandClick = true;
+          window.setTimeout(() => {
+            this.suppressHandClick = false;
+          }, 500);
+          if (cancelled) return;
+          const bounds = battlefield.getBoundingClientRect();
+          if (upEvent.clientX < bounds.left || upEvent.clientX > bounds.right ||
+            upEvent.clientY < bounds.top || upEvent.clientY > bounds.bottom) return;
+          this.playFromHand(item.uid, {
+            x: upEvent.clientX - bounds.left - offsetX,
+            y: upEvent.clientY - bounds.top - offsetY,
+          });
+        };
+        const onPointerUp = (upEvent) => finishDrag(upEvent);
+        const onPointerCancel = (cancelEvent) => finishDrag(cancelEvent, true);
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onPointerUp, true);
+        window.addEventListener('pointercancel', onPointerCancel, true);
       });
       div.addEventListener('click', () => {
         if (this.suppressHandClick) {
@@ -774,12 +830,6 @@ export class Tabletop {
           return;
         }
         this.playFromHand(item.uid);
-      });
-      div.addEventListener('dragend', () => {
-        this.suppressHandClick = true;
-        window.setTimeout(() => {
-          this.suppressHandClick = false;
-        }, 350);
       });
       handEl.appendChild(div);
     });
@@ -798,6 +848,15 @@ export class Tabletop {
         <img src="${imgSrc}" alt="${bfCard.card.name}" />
         ${bfCard.counters > 0 ? `<span class="counter-badge">+${bfCard.counters}/+${bfCard.counters}</span>` : ''}
       `;
+
+      const cardImage = div.querySelector('img');
+      cardImage.addEventListener('error', () => {
+        div.classList.add('bf-card-image-missing');
+        const fallback = document.createElement('span');
+        fallback.className = 'bf-card-fallback';
+        fallback.textContent = bfCard.card.printed_name || bfCard.card.name;
+        cardImage.replaceWith(fallback);
+      }, { once: true });
 
       div.addEventListener('mouseenter', () => this.onInspectCard?.(bfCard.card));
       div.addEventListener('click', () => {

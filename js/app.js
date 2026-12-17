@@ -1,5 +1,5 @@
 import { DeckBuilder } from './deckbuilder.js';
-import { Tabletop } from './tabletop.js';
+import { Tabletop } from './tabletop.js?v=20261217-3';
 import { CardScanner } from './scanner.js';
 import { Multiplayer } from './multiplayer.js';
 import { RulesViewer } from './rules.js';

@@ -420,6 +420,8 @@ body {
   width: 95px;
   height: 132px;
   border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(145deg, #293342, #121820);
   cursor: grab;
   user-select: none;
   transition: transform 0.18s ease, box-shadow 0.15s;
@@ -434,6 +436,22 @@ body {
   border-radius: 6px;
   object-fit: cover;
   pointer-events: none;
+}
+
+.bf-card-image-missing {
+  display: grid;
+  place-items: center;
+  padding: 0.35rem;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.bf-card-fallback {
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .bf-card.tapped {
@@ -489,6 +507,7 @@ body {
   flex-shrink: 0;
   border-radius: 5px;
   cursor: grab;
+  touch-action: none;
   transition: transform 0.15s;
 }
 
@@ -501,6 +520,22 @@ body {
   height: 100%;
   border-radius: 5px;
   object-fit: cover;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.hand-card.dragging {
+  opacity: 0.35;
+}
+
+.hand-card-drag-preview {
+  position: fixed !important;
+  z-index: 3000;
+  pointer-events: none;
+  opacity: 0.92;
+  transform: scale(1.05) rotate(-2deg);
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.55));
 }
 
 /* Inspector & Log */
