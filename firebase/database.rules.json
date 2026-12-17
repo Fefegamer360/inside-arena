@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "friendLinks": {
+      "$uid": {
+        "$friendUid": {
+          ".read": "auth != null && auth.token.email_verified == true && (auth.uid === $uid || auth.uid === $friendUid)",
+          ".write": "auth != null && auth.token.email_verified == true && auth.uid === $uid && (newData.val() === true || !newData.exists())"
+        }
+      }
+    },
+    "status": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid === $uid || (root.child('friendLinks').child(auth.uid).child($uid).val() === true && root.child('friendLinks').child($uid).child(auth.uid).val() === true))",
+        ".write": "auth != null && auth.token.email_verified == true && auth.uid === $uid",
+        "$sessionId": {
+          ".validate": "newData.hasChildren(['state', 'lastChanged']) && newData.child('state').val() === 'online'"
+        }
+      }
+    }
+  }
+}

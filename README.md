@@ -9,7 +9,7 @@
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall y nombres impresos en español, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt` con listas en español o inglés.
 - **Scanner:** OCR en inglés y español con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall que combinan varias lecturas y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
 - **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; nunca se envían las cartas de mano/biblioteca ni se revela la identidad de permanentes boca abajo.
-- **Cuentas y amigos (Supabase):** registro e inicio de sesión, código fijo de seis letras, solicitudes de amistad, estado online y partidas invitadas sin compartir el ID manualmente.
+- **Cuentas y amigos (Firebase):** registro e inicio de sesión con verificación de correo, código fijo de seis letras, solicitudes de amistad, estado online y partidas invitadas sin compartir el ID manualmente.
 - **Reglas:** guía introductoria y glosario de habilidades.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
 
@@ -37,15 +37,17 @@ npx serve .
 
 ## Configurar cuentas y amigos
 
-Las cuentas necesitan un proyecto de Supabase; el resto del sitio sigue funcionando si no se configura.
+Las cuentas necesitan un proyecto gratuito de Firebase; el resto del sitio sigue funcionando si no se configura.
 
-1. Crea un proyecto en Supabase y abre **SQL Editor**.
-2. Ejecuta el contenido de `supabase/schema.sql`.
-3. En **Project Settings → API**, copia el Project URL y la clave pública (`anon` o `publishable`) en `js/supabase-config.js`.
-4. En **Authentication → URL Configuration**, añade la URL del sitio a **Site URL** y a **Redirect URLs**. Para desarrollo local, añade también `http://localhost:8080/**`.
-5. Si la confirmación de correo está habilitada, confirma la dirección antes de iniciar sesión.
+1. Crea un proyecto desde [Firebase Console](https://console.firebase.google.com/).
+2. En **Authentication → Sign-in method**, habilita **Email/Password**. En **Authentication → Settings → Authorized domains**, añade `fefegamer360.github.io` y `localhost`.
+3. En **Firestore Database**, crea la base de datos y publica las reglas de `firebase/firestore.rules`.
+4. En **Realtime Database**, crea una base de datos y publica las reglas de `firebase/database.rules.json`.
+5. En **Project settings → General**, registra una aplicación web (`</>`) y copia el objeto de configuración del SDK web a `js/firebase-config.js`, rellenando sus campos. El campo `databaseURL` aparece en la página de Realtime Database.
+6. Recarga Inside Arena, crea la cuenta y confirma el correo antes de iniciar sesión. Firebase redirigirá el enlace de verificación de vuelta a la página.
 
-La clave pública se usa en el navegador y no debe tener permisos de servicio. No pegues la clave `service_role` en el frontend. Las tablas y funciones del esquema aplican Row Level Security para limitar perfiles, solicitudes, amistades, presencia e invitaciones.
+La configuración web de Firebase se utiliza en el navegador y no es una clave de servicio. Las reglas de Firestore y Realtime Database son obligatorias: protegen perfiles, amistades, solicitudes, invitaciones y presencia. No publiques claves privadas de cuentas de servicio.
+Las cuentas existentes de Supabase no se transfieren: cada persona deberá registrarse de nuevo con Firebase.
 
 Después abre [http://localhost:8080](http://localhost:8080).
 

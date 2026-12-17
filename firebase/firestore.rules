@@ -1,0 +1,126 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function pairKey(firstUid, secondUid) {
+      return firstUid < secondUid
+        ? firstUid + '_' + secondUid
+        : secondUid + '_' + firstUid;
+    }
+
+    function friends(firstUid, secondUid) {
+      return exists(/databases/$(database)/documents/users/$(firstUid)/friends/$(secondUid));
+    }
+
+    function hasPendingRequest(firstUid, secondUid) {
+      let requestPath = /databases/$(database)/documents/friendRequests/$(pairKey(firstUid, secondUid));
+      return exists(requestPath) && get(requestPath).data.status == 'pending';
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (
+        request.auth.uid == userId
+        || friends(request.auth.uid, userId)
+        || hasPendingRequest(request.auth.uid, userId)
+      );
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['username', 'friendCode', 'createdAt'])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[A-Za-z0-9_]{3,24}$')
+        && request.resource.data.friendCode.matches('^[A-Z]{6}$')
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/friendCodes/$(request.resource.data.friendCode)).data.uid == userId;
+      allow update, delete: if false;
+
+      match /friends/{friendUid} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid in [userId, friendUid]
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && getAfter(/databases/$(database)/documents/friendRequests/$(pairKey(userId, friendUid))).data.status == 'accepted'
+          && existsAfter(/databases/$(database)/documents/users/$(friendUid)/friends/$(userId));
+        allow delete: if signedIn() && request.auth.uid in [userId, friendUid];
+        allow update: if false;
+      }
+    }
+
+    match /friendCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && code.matches('^[A-Z]{6}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.friendCode == code;
+      allow update, delete: if false;
+    }
+
+    match /friendRequests/{requestId} {
+      allow read: if signedIn()
+        && request.auth.uid in [resource.data.fromUid, resource.data.toUid];
+      allow create: if signedIn()
+        && requestId == pairKey(request.resource.data.fromUid, request.resource.data.toUid)
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'status', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.toUid))
+        && !friends(request.auth.uid, request.resource.data.toUid)
+        && (
+          !exists(/databases/$(database)/documents/friendRequests/$(requestId))
+          || resource.data.status == 'declined'
+        );
+      allow update: if signedIn() && (
+        (
+          resource.data.toUid == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.status in ['accepted', 'declined']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt'])
+          && request.resource.data.respondedAt == request.time
+        )
+        || (
+          resource.data.status == 'declined'
+          && requestId == pairKey(request.resource.data.fromUid, request.resource.data.toUid)
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.toUid != request.auth.uid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'status', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && !friends(request.auth.uid, request.resource.data.toUid)
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /gameInvites/{inviteId} {
+      allow read: if signedIn()
+        && request.auth.uid in [resource.data.fromUid, resource.data.toUid];
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'peerId', 'status', 'createdAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.peerId is string
+        && request.resource.data.peerId.size() > 0
+        && request.resource.data.peerId.size() <= 200
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && friends(request.auth.uid, request.resource.data.toUid);
+      allow update: if signedIn()
+        && resource.data.toUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'declined']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt'])
+        && request.resource.data.respondedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
