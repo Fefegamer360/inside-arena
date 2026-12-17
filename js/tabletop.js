@@ -57,13 +57,27 @@ export class Tabletop {
   }
 
   getPublicState() {
+    const publicZone = (cards) => cards.map(({ uid, card }) => ({ uid, card }));
     return {
       life: this.state.life,
       counters: this.state.counters,
       manaPool: this.state.manaPool,
       handCount: this.state.hand.length,
       libraryCount: this.state.library.length,
-      battlefield: this.state.battlefield,
+      battlefield: this.state.battlefield.map((permanent) => ({
+        ...permanent,
+        card: permanent.flipped
+          ? {
+            name: 'Carta boca abajo',
+            image: permanent.card.backImage || '',
+            backImage: permanent.card.backImage || '',
+            type_line: 'Carta boca abajo',
+          }
+          : permanent.card,
+      })),
+      graveyard: publicZone(this.state.graveyard),
+      exile: publicZone(this.state.exile),
+      command: publicZone(this.state.command),
       turnNumber: this.state.turnNumber,
       phaseName: this.state.phaseName,
     };

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261217-7" />
+  <link rel="stylesheet" href="styles/main.css?v=20261217-8" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Tesseract.js for Camera Card OCR -->
@@ -163,15 +163,41 @@
               <button id="btn-end-turn" class="btn-sm">Terminar turno</button>
             </div>
           </div>
-          <!-- Opponent mini-bar (visible when connected) -->
+          <!-- Opponent public information (visible when connected) -->
           <div id="opponent-bar" class="opponent-bar hidden">
-            <div class="opp-info">
-              <strong id="opp-name">Oponente</strong>
-              <span>❤️ <strong id="opp-life">40</strong></span>
-              <span>🖐️ Mano: <strong id="opp-hand-count">0</strong></span>
-              <span>📚 Mazo: <strong id="opp-lib-count">0</strong></span>
+            <div class="opponent-toolbar">
+              <label for="opponent-select">Ver oponente</label>
+              <select id="opponent-select" class="input-select" disabled>
+                <option value="">Esperando oponente…</option>
+              </select>
+              <div class="opp-info">
+                <strong id="opp-name">Oponente</strong>
+                <span>❤️ <strong id="opp-life">40</strong></span>
+                <span>Mano: <strong id="opp-hand-count">0</strong> cartas</span>
+                <span>📚 Mazo: <strong id="opp-lib-count">0</strong></span>
+                <span>☠️ Veneno: <strong id="opp-poison-count">0</strong></span>
+                <span>Turno <strong id="opp-turn">1</strong> · <strong id="opp-phase">—</strong></span>
+              </div>
             </div>
-            <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
+            <div id="opp-mana" class="opp-mana" aria-label="Reserva de maná del oponente"></div>
+            <div class="opponent-public-zones">
+              <details class="opponent-zone" open>
+                <summary>Campo de batalla (<span id="opp-battlefield-count">0</span>)</summary>
+                <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
+              </details>
+              <details class="opponent-zone">
+                <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
+                <div id="opp-graveyard-preview" class="opp-public-cards"></div>
+              </details>
+              <details class="opponent-zone">
+                <summary>Exilio (<span id="opp-exile-count">0</span>)</summary>
+                <div id="opp-exile-preview" class="opp-public-cards"></div>
+              </details>
+              <details class="opponent-zone">
+                <summary>Comandante (<span id="opp-command-count">0</span>)</summary>
+                <div id="opp-command-preview" class="opp-public-cards"></div>
+              </details>
+            </div>
           </div>
 
           <!-- Battlefield -->
@@ -416,6 +442,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261217-8"></script>
+  <script type="module" src="js/app.js?v=20261217-9"></script>
 </body>
 </html>

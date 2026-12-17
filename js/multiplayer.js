@@ -1,9 +1,10 @@
 export class Multiplayer {
-  constructor({ onOpponentState, getLocalState }) {
+  constructor({ onOpponentState, onOpponentDisconnected, getLocalState }) {
     this.onOpponentState = onOpponentState;
+    this.onOpponentDisconnected = onOpponentDisconnected;
     this.getLocalState = getLocalState;
     this.peer = null;
-    this.conn = null;
+    this.connections = new Map();
     this.pendingRoomId = new URLSearchParams(location.hash.slice(1)).get('room');
 
     this.myIdInput = document.getElementById('mp-my-id');
@@ -79,7 +80,7 @@ export class Multiplayer {
       this.log('Ese es tu propio ID de sala. Compartilo con la otra persona.');
       return;
     }
-    if (this.conn?.open && this.conn.peer === targetId) return;
+    if (this.connections.has(targetId)) return;
     const conn = this.peer.connect(targetId, { reliable: true });
     this.setupConnection(conn);
     this.log(`Conectando a ${targetId}…`);
@@ -109,7 +110,12 @@ export class Multiplayer {
   }
 
   setupConnection(conn) {
-    this.conn = conn;
+    const existing = this.connections.get(conn.peer);
+    if (existing && existing !== conn) {
+      conn.close();
+      return;
+    }
+    this.connections.set(conn.peer, conn);
 
     conn.on('open', () => {
       this.statusDot.classList.remove('offline');
@@ -122,14 +128,17 @@ export class Multiplayer {
 
     conn.on('data', (payload) => {
       if (payload?.type === 'state' && this.onOpponentState) {
-        this.onOpponentState(payload.data);
+        this.onOpponentState({ ...payload.data, peerId: conn.peer });
       }
     });
 
     conn.on('close', () => {
-      this.statusDot.classList.remove('online');
-      this.statusDot.classList.add('offline');
-      this.statusText.textContent = 'Offline';
+      if (this.connections.get(conn.peer) === conn) this.connections.delete(conn.peer);
+      const hasConnections = [...this.connections.values()].some((connection) => connection.open);
+      this.statusDot.classList.toggle('online', hasConnections);
+      this.statusDot.classList.toggle('offline', !hasConnections);
+      this.statusText.textContent = hasConnections ? 'Conectado' : 'Offline';
+      this.onOpponentDisconnected?.(conn.peer);
       this.log('Oponente desconectado.');
     });
 
@@ -137,14 +146,15 @@ export class Multiplayer {
   }
 
   sendState(state) {
-    if (this.conn && this.conn.open) {
-      this.conn.send({
-        type: 'state',
-        data: {
-          name: this.nameInput.value.trim() || 'Oponente',
-          ...state,
-        },
-      });
+    const payload = {
+      type: 'state',
+      data: {
+        name: this.nameInput.value.trim() || 'Oponente',
+        ...state,
+      },
+    };
+    for (const conn of this.connections.values()) {
+      if (conn.open) conn.send(payload);
     }
   }
 }

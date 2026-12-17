@@ -400,33 +400,133 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.4rem 0.75rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.opponent-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  font-size: 0.85rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.opponent-toolbar > label {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.opponent-toolbar > .input-select {
+  min-width: 130px;
+  max-width: 220px;
 }
 
 .opp-info {
   display: flex;
-  gap: 1rem;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
   align-items: center;
+}
+
+.opp-mana {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.opponent-public-zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.35rem;
+}
+
+.opponent-zone {
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.opponent-zone > summary {
+  cursor: pointer;
+  font-weight: 700;
 }
 
 .opp-battlefield-preview {
   display: flex;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 0.35rem;
   overflow-x: auto;
+  padding: 0.35rem 0.1rem;
 }
 
-.opp-mini-card {
-  width: 32px;
-  height: 45px;
-  border-radius: 3px;
+.opp-public-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.35rem 0.1rem;
+}
+
+.opp-public-card {
+  display: flex;
+  flex: 0 0 64px;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.65rem;
+  text-align: center;
+}
+
+.opp-public-card img {
+  width: 58px;
+  aspect-ratio: 5 / 7;
+  border-radius: 5px;
   object-fit: cover;
   border: 1px solid var(--border);
 }
-.opp-mini-card.tapped { transform: rotate(90deg); margin: 0 6px; }
+
+.opp-public-card span {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.opp-public-card.tapped img {
+  transform: rotate(90deg);
+  margin: 0.3rem 0;
+}
+
+.opp-public-card.face-down {
+  justify-content: center;
+  min-height: 92px;
+  padding: 0.3rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: repeating-linear-gradient(45deg, #26395d, #26395d 5px, #17243d 5px, #17243d 10px);
+}
+
+.opp-public-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.opponent-card-detail-image {
+  display: block;
+  max-width: min(100%, 300px);
+  max-height: 55vh;
+  margin: 0 auto;
+  border-radius: 9px;
+}
 
 .battlefield {
   flex: 1;
@@ -1518,9 +1618,16 @@ body {
     justify-content: space-between;
   }
 
-  .opponent-bar { min-width: 0; padding: 0.35rem 0.5rem; }
-  .opp-info { gap: 0.5rem; flex-wrap: wrap; }
-  .opp-battlefield-preview { max-width: 34%; }
+  .opponent-bar { min-width: 0; max-height: 170px; overflow-y: auto; padding: 0.35rem 0.5rem; }
+  .opponent-toolbar { gap: 0.3rem; }
+  .opponent-toolbar > .input-select { flex: 1 1 130px; max-width: none; }
+  .opp-info { gap: 0.25rem 0.5rem; }
+  .opponent-public-zones {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 98px;
+    overflow-y: auto;
+  }
+  .opp-battlefield-preview { max-width: 100%; }
 
   .battlefield {
     min-height: 0;

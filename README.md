@@ -8,7 +8,7 @@
 - **Reglas activas en la mesa:** turnos y fases, una tierra por turno, producción automática de maná al girar tierras básicas, pago de costes de maná, un robo por paso de robar (sin robo en el primer turno del jugador inicial y sin avanzar del paso sin resolverlo), fin de turno durante limpieza, limpieza de mano a siete, enfermedad de invocación, prisa, defensor, vigilancia, atacantes/bloqueadoras y acciones básicas basadas en estado.
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall y nombres impresos en español, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt` con listas en español o inglés.
 - **Scanner:** OCR en inglés y español con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall que combinan varias lecturas y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
-- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización inicial del estado público.
+- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; nunca se envían las cartas de mano/biblioteca ni se revela la identidad de permanentes boca abajo.
 - **Reglas:** guía introductoria y glosario de habilidades.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
 

@@ -1,5 +1,5 @@
 import { DeckBuilder } from './deckbuilder.js?v=20261217-4';
-import { Tabletop } from './tabletop.js?v=20261217-5';
+import { Tabletop } from './tabletop.js?v=20261217-6';
 import { CardScanner } from './scanner.js';
 import { Multiplayer } from './multiplayer.js';
 import { RulesViewer } from './rules.js';
@@ -47,6 +47,121 @@ function inspectCard(card) {
 
 // Initialize Multiplayer
 let multiplayer;
+const opponentStates = new Map();
+let selectedOpponentId = '';
+
+function showOpponentCard(card) {
+  const overlay = document.getElementById('modal-overlay');
+  const title = document.getElementById('modal-title');
+  const body = document.getElementById('modal-body');
+  title.textContent = card.name || 'Carta';
+  body.replaceChildren();
+  if (card.image) {
+    const image = document.createElement('img');
+    image.src = card.image;
+    image.alt = card.name || 'Carta';
+    image.className = 'opponent-card-detail-image';
+    body.appendChild(image);
+  }
+  const type = document.createElement('p');
+  type.className = 'muted';
+  type.textContent = card.type_line || '';
+  body.appendChild(type);
+  const text = document.createElement('p');
+  text.textContent = card.oracle_text || '';
+  body.appendChild(text);
+  overlay.classList.remove('hidden');
+}
+
+function renderOpponentCards(containerId, cards, isBattlefield = false) {
+  const container = document.getElementById(containerId);
+  container.replaceChildren();
+  (Array.isArray(cards) ? cards : []).forEach((item) => {
+    const card = item?.card;
+    if (!card) return;
+    const faceDown = isBattlefield && item.flipped;
+    const cardEl = document.createElement('button');
+    cardEl.type = 'button';
+    cardEl.className = `opp-public-card${faceDown ? ' face-down' : ''}${item.tapped ? ' tapped' : ''}`;
+    cardEl.setAttribute('aria-label', faceDown ? 'Carta boca abajo' : card.name || 'Carta');
+    if (faceDown) {
+      cardEl.textContent = 'Carta boca abajo';
+      container.appendChild(cardEl);
+      return;
+    }
+
+    if (card.image) {
+      const image = document.createElement('img');
+      image.src = card.image;
+      image.alt = card.name || 'Carta';
+      image.loading = 'lazy';
+      cardEl.appendChild(image);
+    }
+    const name = document.createElement('span');
+    name.textContent = card.printed_name || card.name || 'Carta';
+    cardEl.appendChild(name);
+    cardEl.addEventListener('click', () => showOpponentCard(card));
+    container.appendChild(cardEl);
+  });
+  if (!container.childElementCount) {
+    const empty = document.createElement('span');
+    empty.className = 'muted';
+    empty.textContent = 'Vacío';
+    container.appendChild(empty);
+  }
+}
+
+function renderSelectedOpponent() {
+  const select = document.getElementById('opponent-select');
+  const opponentBar = document.getElementById('opponent-bar');
+  const opponents = [...opponentStates.entries()];
+  select.replaceChildren();
+  opponents.forEach(([peerId, opponent]) => {
+    const option = document.createElement('option');
+    option.value = peerId;
+    option.textContent = `${opponent.name || 'Oponente'} (${peerId.slice(0, 6)})`;
+    select.appendChild(option);
+  });
+  select.disabled = opponents.length === 0;
+  if (!opponentStates.has(selectedOpponentId)) {
+    selectedOpponentId = opponents[0]?.[0] || '';
+  }
+  select.value = selectedOpponentId;
+  opponentBar.classList.toggle('hidden', opponents.length === 0);
+
+  const opponent = opponentStates.get(selectedOpponentId);
+  if (!opponent) return;
+  document.getElementById('opp-name').textContent = opponent.name || 'Oponente';
+  document.getElementById('opp-life').textContent = opponent.life ?? 40;
+  document.getElementById('opp-hand-count').textContent = opponent.handCount ?? 0;
+  document.getElementById('opp-lib-count').textContent = opponent.libraryCount ?? 0;
+  document.getElementById('opp-poison-count').textContent = opponent.counters?.poison ?? 0;
+  document.getElementById('opp-turn').textContent = opponent.turnNumber ?? 1;
+  document.getElementById('opp-phase').textContent = opponent.phaseName || '—';
+
+  const mana = opponent.manaPool || {};
+  document.getElementById('opp-mana').textContent = ['W', 'U', 'B', 'R', 'G', 'C']
+    .map((color) => `${color} ${mana[color] ?? 0}`)
+    .join(' · ');
+  const battlefield = Array.isArray(opponent.battlefield) ? opponent.battlefield : [];
+  const graveyard = Array.isArray(opponent.graveyard) ? opponent.graveyard : [];
+  const exile = Array.isArray(opponent.exile) ? opponent.exile : [];
+  const command = Array.isArray(opponent.command) ? opponent.command : [];
+  document.getElementById('opp-battlefield-count').textContent = battlefield.length;
+  document.getElementById('opp-graveyard-count').textContent = graveyard.length;
+  document.getElementById('opp-exile-count').textContent = exile.length;
+  document.getElementById('opp-command-count').textContent = command.length;
+  renderOpponentCards('opp-battlefield-preview', battlefield, true);
+  renderOpponentCards('opp-graveyard-preview', graveyard);
+  renderOpponentCards('opp-exile-preview', exile);
+  renderOpponentCards('opp-command-preview', command);
+}
+
+document.getElementById('opponent-select').addEventListener('change', (event) => {
+  selectedOpponentId = event.target.value;
+  renderSelectedOpponent();
+});
+
 const tabletop = new Tabletop({
   onInspectCard: inspectCard,
   onStateChange: (publicState) => {
@@ -57,21 +172,12 @@ const tabletop = new Tabletop({
 multiplayer = new Multiplayer({
   getLocalState: () => tabletop.getPublicState(),
   onOpponentState: (opp) => {
-    document.getElementById('opp-name').textContent = opp.name || 'Oponente';
-    document.getElementById('opp-life').textContent = opp.life ?? 40;
-    document.getElementById('opp-hand-count').textContent = opp.handCount ?? 0;
-    document.getElementById('opp-lib-count').textContent = opp.libraryCount ?? 0;
-
-    const preview = document.getElementById('opp-battlefield-preview');
-    preview.innerHTML = '';
-    (opp.battlefield || []).forEach((c) => {
-      const img = document.createElement('img');
-      img.className = `opp-mini-card ${c.tapped ? 'tapped' : ''}`;
-      img.src = c.flipped ? c.card.backImage : c.card.image;
-      img.title = c.card.name;
-      img.addEventListener('mouseenter', () => inspectCard(c.card));
-      preview.appendChild(img);
-    });
+    opponentStates.set(opp.peerId, opp);
+    renderSelectedOpponent();
+  },
+  onOpponentDisconnected: (peerId) => {
+    opponentStates.delete(peerId);
+    renderSelectedOpponent();
   },
 });
 
