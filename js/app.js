@@ -1,8 +1,9 @@
 import { DeckBuilder } from './deckbuilder.js?v=20261217-4';
-import { Tabletop } from './tabletop.js?v=20261217-6';
+import { Tabletop } from './tabletop.js?v=20261217-7';
 import { CardScanner } from './scanner.js';
 import { Multiplayer } from './multiplayer.js';
 import { RulesViewer } from './rules.js';
+import { Accounts } from './accounts.js';
 
 // Tab Navigation + Touch-slide selector on mobile dock
 const navTabs = document.querySelector('.nav-tabs');
@@ -114,6 +115,8 @@ function renderOpponentCards(containerId, cards, isBattlefield = false) {
 function renderSelectedOpponent() {
   const select = document.getElementById('opponent-select');
   const opponentBar = document.getElementById('opponent-bar');
+  const emptyMessage = document.getElementById('opponent-empty');
+  const opponentDetails = document.getElementById('opponent-details');
   const opponents = [...opponentStates.entries()];
   select.replaceChildren();
   opponents.forEach(([peerId, opponent]) => {
@@ -127,7 +130,9 @@ function renderSelectedOpponent() {
     selectedOpponentId = opponents[0]?.[0] || '';
   }
   select.value = selectedOpponentId;
-  opponentBar.classList.toggle('hidden', opponents.length === 0);
+  opponentBar.classList.toggle('has-opponents', opponents.length > 0);
+  emptyMessage.classList.toggle('hidden', opponents.length > 0);
+  opponentDetails.classList.toggle('hidden', opponents.length === 0);
 
   const opponent = opponentStates.get(selectedOpponentId);
   if (!opponent) return;
@@ -180,6 +185,12 @@ multiplayer = new Multiplayer({
     renderSelectedOpponent();
   },
 });
+
+const accounts = new Accounts({
+  getPeerId: () => document.getElementById('mp-my-id').value.trim(),
+  connectToPeer: (peerId) => multiplayer.connectToPeer(peerId),
+});
+accounts.init();
 
 // Initialize DeckBuilder
 const deckBuilder = new DeckBuilder({

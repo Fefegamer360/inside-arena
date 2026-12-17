@@ -18,6 +18,8 @@ export class Tabletop {
       phaseName: 'Primera fase principal',
       landPlayed: 0,
       gameStarted: false,
+      openingHandReady: false,
+      mulliganCount: 0,
       turnStartedDraw: false,
     };
     this.phases = [
@@ -107,6 +109,8 @@ export class Tabletop {
     document.getElementById('btn-shuffle-library').addEventListener('click', () => this.shuffleLibrary());
     document.getElementById('btn-draw-card').addEventListener('click', () => this.drawCards(1));
     document.getElementById('btn-draw-7').addEventListener('click', () => this.drawCards(7));
+    document.getElementById('btn-mulligan').addEventListener('click', () => this.mulligan());
+    document.getElementById('btn-keep-opening-hand').addEventListener('click', () => this.keepOpeningHand());
     document.getElementById('mobile-deck-draw')?.addEventListener('click', () => this.drawCards(1));
     document.getElementById('btn-untap-all').addEventListener('click', () => this.untapAll());
     document.getElementById('btn-create-token').addEventListener('click', () => this.createToken());
@@ -314,6 +318,8 @@ export class Tabletop {
     this.state.phaseName = this.phases[3];
     this.state.landPlayed = 0;
     this.state.gameStarted = false;
+    this.state.openingHandReady = false;
+    this.state.mulliganCount = 0;
     this.state.turnStartedDraw = false;
     this.clearManaPool();
 
@@ -359,8 +365,13 @@ export class Tabletop {
         return;
       }
     }
-    if (count === 7 && this.state.gameStarted) {
-      this.log('La mano inicial solo puede prepararse antes de comenzar la partida.');
+    if (count === 7 && (this.state.gameStarted || this.state.openingHandReady)) {
+      this.log('Ya repartiste la mano inicial. Consérvala o haz Mulligan.');
+      this.emitChange();
+      return;
+    }
+    if (count === 7 && this.state.library.length < 7) {
+      this.log('Necesitas al menos siete cartas en la biblioteca para repartir la mano inicial.');
       this.emitChange();
       return;
     }
@@ -374,14 +385,48 @@ export class Tabletop {
       this.state.hand.push(item);
     }
     if (count === 7) {
-      this.state.gameStarted = true;
+      this.state.openingHandReady = true;
       this.state.phaseIndex = 3;
       this.state.phaseName = this.phases[3];
-      this.log('Mano inicial preparada: comienzas en la primera fase principal.');
+      this.log(`Robaste tu mano inicial de ${this.state.hand.length} cartas. Consérvala o haz Mulligan.`);
     } else {
       this.log('Robaste 1 carta.');
     }
     this.checkStateBasedActions();
+    this.emitChange();
+  }
+
+  mulligan() {
+    if (this.state.gameStarted || !this.state.openingHandReady || this.state.hand.length === 0) {
+      this.log('Solo puedes hacer Mulligan con una mano inicial antes de comenzar.');
+      this.emitChange();
+      return;
+    }
+
+    const nextHandSize = this.state.hand.length - 1;
+    this.state.library.push(...this.state.hand);
+    this.state.hand = [];
+    this.shuffleLibrary(false);
+    for (let i = 0; i < nextHandSize; i += 1) {
+      if (!this.state.library.length) break;
+      this.state.hand.push(this.state.library.pop());
+    }
+    this.state.mulliganCount += 1;
+    this.log(`Mulligan ${this.state.mulliganCount}: barajaste tu mano y robaste ${this.state.hand.length} cartas.`);
+    this.emitChange();
+  }
+
+  keepOpeningHand() {
+    if (this.state.gameStarted || !this.state.openingHandReady) {
+      this.log('Primero reparte tu mano inicial.');
+      this.emitChange();
+      return;
+    }
+    this.state.openingHandReady = false;
+    this.state.gameStarted = true;
+    this.state.phaseIndex = 3;
+    this.state.phaseName = this.phases[3];
+    this.log(`Conservaste una mano de ${this.state.hand.length} cartas. Comienza la partida.`);
     this.emitChange();
   }
 
@@ -398,7 +443,9 @@ export class Tabletop {
 
   nextPhase() {
     if (!this.state.gameStarted) {
-      this.log('Primero prepara la mano inicial.');
+      this.log(this.state.openingHandReady
+        ? 'Conserva tu mano inicial antes de comenzar.'
+        : 'Primero reparte tu mano inicial.');
       this.emitChange();
       return;
     }
@@ -789,7 +836,25 @@ export class Tabletop {
       mobileDrawButton.title = drawButtonTitle;
     }
     const initialHandButton = document.getElementById('btn-draw-7');
-    if (initialHandButton) initialHandButton.disabled = this.state.gameStarted;
+    const mulliganButton = document.getElementById('btn-mulligan');
+    const keepHandButton = document.getElementById('btn-keep-opening-hand');
+    const openingHandStatus = document.getElementById('opening-hand-status');
+    const openingHandAvailable = this.state.openingHandReady && !this.state.gameStarted;
+    if (initialHandButton) initialHandButton.disabled = this.state.gameStarted || openingHandAvailable;
+    if (mulliganButton) {
+      mulliganButton.disabled = !openingHandAvailable || this.state.hand.length === 0;
+      mulliganButton.textContent = this.state.hand.length
+        ? `🔄 Mulligan (${this.state.hand.length - 1})`
+        : '🔄 Mulligan';
+    }
+    if (keepHandButton) keepHandButton.disabled = !openingHandAvailable;
+    if (openingHandStatus) {
+      openingHandStatus.textContent = openingHandAvailable
+        ? `Mano inicial: ${this.state.hand.length} cartas. Puedes conservarla o hacer Mulligan para robar ${Math.max(0, this.state.hand.length - 1)}.`
+        : this.state.gameStarted
+          ? 'Partida en curso.'
+          : 'Reparte tu mano inicial de siete cartas.';
+    }
     const nextPhaseButton = document.getElementById('btn-next-phase');
     if (nextPhaseButton) nextPhaseButton.disabled = !this.state.gameStarted;
     const endTurnButton = document.getElementById('btn-end-turn');

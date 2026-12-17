@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261217-8" />
+  <link rel="stylesheet" href="styles/main.css?v=20261217-11" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Tesseract.js for Camera Card OCR -->
@@ -87,10 +87,13 @@
                   <button id="btn-load-deck-table" class="btn primary">Cargar en Mesa</button>
                   <button id="btn-shuffle-library" class="btn">🔀 Mezclar</button>
                   <button id="btn-draw-card" class="btn">🃏 Robar 1</button>
-                  <button id="btn-draw-7" class="btn">🖐️ Mano (7)</button>
+                  <button id="btn-draw-7" class="btn">🖐️ Repartir mano (7)</button>
+                  <button id="btn-mulligan" class="btn" disabled>🔄 Mulligan</button>
+                  <button id="btn-keep-opening-hand" class="btn primary" disabled>✋ Conservar mano</button>
                   <button id="btn-untap-all" class="btn">↻ Enderezar Todo</button>
                   <button id="btn-create-token" class="btn">✨ Crear Token</button>
                 </div>
+                <p id="opening-hand-status" class="muted" aria-live="polite">Reparte tu mano inicial de siete cartas.</p>
               </div>
 
               <div class="panel-card zones-summary">
@@ -163,13 +166,16 @@
               <button id="btn-end-turn" class="btn-sm">Terminar turno</button>
             </div>
           </div>
-          <!-- Opponent public information (visible when connected) -->
-          <div id="opponent-bar" class="opponent-bar hidden">
+          <!-- Opponent public information -->
+          <div id="opponent-bar" class="opponent-bar">
             <div class="opponent-toolbar">
               <label for="opponent-select">Ver oponente</label>
               <select id="opponent-select" class="input-select" disabled>
                 <option value="">Esperando oponente…</option>
               </select>
+              <span id="opponent-empty" class="muted">Conectate desde Sala Online para ver el campo y las zonas públicas del oponente.</span>
+            </div>
+            <div id="opponent-details" class="opponent-details hidden">
               <div class="opp-info">
                 <strong id="opp-name">Oponente</strong>
                 <span>❤️ <strong id="opp-life">40</strong></span>
@@ -178,25 +184,25 @@
                 <span>☠️ Veneno: <strong id="opp-poison-count">0</strong></span>
                 <span>Turno <strong id="opp-turn">1</strong> · <strong id="opp-phase">—</strong></span>
               </div>
-            </div>
-            <div id="opp-mana" class="opp-mana" aria-label="Reserva de maná del oponente"></div>
-            <div class="opponent-public-zones">
-              <details class="opponent-zone" open>
-                <summary>Campo de batalla (<span id="opp-battlefield-count">0</span>)</summary>
-                <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
-              </details>
-              <details class="opponent-zone">
-                <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
-                <div id="opp-graveyard-preview" class="opp-public-cards"></div>
-              </details>
-              <details class="opponent-zone">
-                <summary>Exilio (<span id="opp-exile-count">0</span>)</summary>
-                <div id="opp-exile-preview" class="opp-public-cards"></div>
-              </details>
-              <details class="opponent-zone">
-                <summary>Comandante (<span id="opp-command-count">0</span>)</summary>
-                <div id="opp-command-preview" class="opp-public-cards"></div>
-              </details>
+              <div id="opp-mana" class="opp-mana" aria-label="Reserva de maná del oponente"></div>
+              <div class="opponent-public-zones">
+                <details class="opponent-zone" open>
+                  <summary>Campo de batalla (<span id="opp-battlefield-count">0</span>)</summary>
+                  <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
+                </details>
+                <details class="opponent-zone">
+                  <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
+                  <div id="opp-graveyard-preview" class="opp-public-cards"></div>
+                </details>
+                <details class="opponent-zone">
+                  <summary>Exilio (<span id="opp-exile-count">0</span>)</summary>
+                  <div id="opp-exile-preview" class="opp-public-cards"></div>
+                </details>
+                <details class="opponent-zone">
+                  <summary>Comandante (<span id="opp-command-count">0</span>)</summary>
+                  <div id="opp-command-preview" class="opp-public-cards"></div>
+                </details>
+              </div>
             </div>
           </div>
 
@@ -362,6 +368,65 @@
     <!-- ==================== TAB 4: SALA ONLINE ==================== -->
     <section id="tab-multiplayer" class="tab-panel">
       <div class="mp-layout">
+        <div class="panel-card account-card">
+          <h3>Cuenta y amigos</h3>
+          <p id="account-config-status" class="muted" role="status">Cuenta no configurada.</p>
+          <div id="account-auth">
+            <div class="account-auth-grid">
+              <form id="account-signup" class="account-form">
+                <h4>Crear cuenta</h4>
+                <label for="account-signup-username">Usuario</label>
+                <input id="account-signup-username" class="input-text" type="text" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]+" placeholder="Tu usuario" />
+                <label for="account-signup-email">Correo</label>
+                <input id="account-signup-email" class="input-text" type="email" required autocomplete="email" placeholder="tu@correo.com" />
+                <label for="account-signup-password">Contraseña</label>
+                <input id="account-signup-password" class="input-text" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres" />
+                <button class="btn primary" type="submit">Crear cuenta</button>
+              </form>
+              <form id="account-login" class="account-form">
+                <h4>Iniciar sesión</h4>
+                <label for="account-login-email">Correo</label>
+                <input id="account-login-email" class="input-text" type="email" required autocomplete="email" placeholder="tu@correo.com" />
+                <label for="account-login-password">Contraseña</label>
+                <input id="account-login-password" class="input-text" type="password" required autocomplete="current-password" placeholder="Tu contraseña" />
+                <button class="btn primary" type="submit">Iniciar sesión</button>
+              </form>
+            </div>
+            <p id="account-auth-status" class="muted" role="status" aria-live="polite"></p>
+          </div>
+          <div id="account-dashboard" class="hidden">
+            <div class="account-profile">
+              <div><span class="muted">Sesión iniciada como</span><strong id="account-username"></strong></div>
+              <div class="account-code-row">
+                <span>Tu código fijo: <strong id="account-friend-code"></strong></span>
+                <button id="account-copy-code" class="btn-sm" type="button">Copiar</button>
+              </div>
+              <button id="account-signout" class="btn-sm" type="button">Cerrar sesión</button>
+            </div>
+            <form id="account-add-friend" class="account-add-friend">
+              <label for="account-friend-code-input">Agregar amigo por código</label>
+              <div class="copy-row">
+                <input id="account-friend-code-input" class="input-text" type="text" maxlength="6" minlength="6" pattern="[A-Z]{6}" autocomplete="off" placeholder="ABCDEF" aria-describedby="friend-code-help" required />
+                <button class="btn primary" type="submit">Enviar solicitud</button>
+              </div>
+              <span id="friend-code-help" class="muted">Se aceptan solo seis letras; se convierten automáticamente a mayúsculas.</span>
+            </form>
+            <p id="account-action-status" class="muted" role="status" aria-live="polite"></p>
+            <section class="account-list-section">
+              <h4>Solicitudes de amistad <span id="friend-request-count">0</span></h4>
+              <div id="friend-requests" class="account-list"></div>
+            </section>
+            <section class="account-list-section">
+              <h4>Amigos <span id="friend-count">0</span></h4>
+              <div id="friend-list" class="account-list"></div>
+            </section>
+            <section class="account-list-section">
+              <h4>Invitaciones para jugar <span id="game-invite-count">0</span></h4>
+              <div id="game-invites" class="account-list"></div>
+            </section>
+          </div>
+        </div>
+
         <div class="panel-card mp-card">
           <h3>Conexión P2P (WebRTC)</h3>
           <p class="muted">Tocá Invitar para compartir un enlace. Al abrirlo, la otra persona se conecta automáticamente a tu sala.</p>
@@ -442,6 +507,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261217-9"></script>
+  <script type="module" src="js/app.js?v=20261217-13"></script>
 </body>
 </html>
