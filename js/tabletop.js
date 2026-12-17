@@ -327,16 +327,30 @@ export class Tabletop {
   }
 
   drawCards(count = 1) {
-    if (count === 1 && this.state.gameStarted && this.state.phaseIndex !== 2) {
-      this.log('No puedes robar fuera del paso de robar.');
-      this.emitChange();
-      return;
+    if (count === 1) {
+      if (!this.state.gameStarted || this.state.phaseIndex !== 2) {
+        this.log('No puedes robar fuera de tu paso de robar.');
+        this.emitChange();
+        return;
+      }
+      if (this.state.turnStartedDraw) {
+        this.log('Ya robaste la carta de este turno.');
+        this.emitChange();
+        return;
+      }
+      if (this.state.turnNumber === 1) {
+        this.state.turnStartedDraw = true;
+        this.log('El jugador que comienza no roba en su primer turno.');
+        this.emitChange();
+        return;
+      }
     }
     if (count === 7 && this.state.gameStarted) {
       this.log('La mano inicial solo puede prepararse antes de comenzar la partida.');
       this.emitChange();
       return;
     }
+    if (count === 1) this.state.turnStartedDraw = true;
     for (let i = 0; i < count; i++) {
       if (this.state.library.length === 0) {
         this.log('Pierdes la partida: intentaste robar con la biblioteca vacía.');
@@ -351,7 +365,6 @@ export class Tabletop {
       this.state.phaseName = this.phases[3];
       this.log('Mano inicial preparada: comienzas en la primera fase principal.');
     } else {
-      this.state.turnStartedDraw = true;
       this.log('Robaste 1 carta.');
     }
     this.checkStateBasedActions();
@@ -381,8 +394,10 @@ export class Tabletop {
       return;
     }
 
-    if (this.state.phaseIndex === 6) {
-      this.cleanupTurn();
+    if (this.state.phaseIndex === 2 && !this.state.turnStartedDraw) {
+      this.log('Debes resolver tu paso de robar antes de avanzar.');
+      this.emitChange();
+      return;
     }
     if (this.state.phaseIndex === 4) {
       this.resolveCombatDamage();
@@ -401,7 +416,10 @@ export class Tabletop {
       });
     } else if (this.state.phaseIndex === 2) {
       this.state.turnStartedDraw = false;
-      if (this.state.turnNumber === 1) this.log('El jugador que comienza no roba en su primer turno.');
+      if (this.state.turnNumber === 1) {
+        this.state.turnStartedDraw = true;
+        this.log('El jugador que comienza no roba en su primer turno.');
+      }
     } else if (this.state.phaseIndex === 7) {
       this.cleanupTurn();
     }
@@ -413,9 +431,11 @@ export class Tabletop {
 
   endTurn() {
     if (!this.state.gameStarted) return;
-    this.state.phaseIndex = 6;
-    this.state.phaseName = this.phases[6];
-    this.cleanupTurn();
+    if (this.state.phaseIndex !== 7) {
+      this.log('Debes avanzar hasta el paso de limpieza antes de terminar el turno.');
+      this.emitChange();
+      return;
+    }
     this.state.turnNumber += 1;
     this.state.phaseIndex = 0;
     this.state.phaseName = this.phases[0];
@@ -737,6 +757,29 @@ export class Tabletop {
     const phaseNameEl = document.getElementById('phase-name');
     if (turnNumberEl) turnNumberEl.textContent = this.state.turnNumber;
     if (phaseNameEl) phaseNameEl.textContent = this.state.phaseName;
+    const canDrawForTurn = this.state.gameStarted &&
+      this.state.phaseIndex === 2 &&
+      !this.state.turnStartedDraw &&
+      this.state.turnNumber !== 1;
+    const drawButton = document.getElementById('btn-draw-card');
+    const mobileDrawButton = document.getElementById('mobile-deck-draw');
+    const drawButtonTitle = this.state.turnNumber === 1 && this.state.phaseIndex === 2
+      ? 'El jugador inicial no roba durante su primer turno.'
+      : 'Solo puedes robar una vez durante tu paso de robar.';
+    if (drawButton) {
+      drawButton.disabled = !canDrawForTurn;
+      drawButton.title = drawButtonTitle;
+    }
+    if (mobileDrawButton) {
+      mobileDrawButton.disabled = !canDrawForTurn;
+      mobileDrawButton.title = drawButtonTitle;
+    }
+    const initialHandButton = document.getElementById('btn-draw-7');
+    if (initialHandButton) initialHandButton.disabled = this.state.gameStarted;
+    const nextPhaseButton = document.getElementById('btn-next-phase');
+    if (nextPhaseButton) nextPhaseButton.disabled = !this.state.gameStarted;
+    const endTurnButton = document.getElementById('btn-end-turn');
+    if (endTurnButton) endTurnButton.disabled = !this.state.gameStarted || this.state.phaseIndex !== 7;
 
     document.getElementById('player-life').textContent = this.state.life;
     document.getElementById('counter-poison').textContent = this.state.counters.poison;
