@@ -3,7 +3,7 @@ import { Tabletop } from './tabletop.js?v=20261217-7';
 import { CardScanner } from './scanner.js';
 import { Multiplayer } from './multiplayer.js';
 import { RulesViewer } from './rules.js';
-import { Accounts } from './accounts.js?v=firebase-3';
+import { Accounts } from './accounts.js?v=firebase-4';
 
 // Tab Navigation + Touch-slide selector on mobile dock
 const navTabs = document.querySelector('.nav-tabs');

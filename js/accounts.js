@@ -246,7 +246,12 @@ export class Accounts {
     this.setActionStatus('Enviando solicitud…');
 
     const { doc, getDoc, runTransaction, serverTimestamp } = this.firebase;
-    const codeSnapshot = await getDoc(doc(this.db, 'friendCodes', code));
+    let codeSnapshot;
+    try {
+      codeSnapshot = await getDoc(doc(this.db, 'friendCodes', code));
+    } catch (error) {
+      throw new Error(`No se pudo consultar el código: ${messageFrom(error)}`);
+    }
     if (!codeSnapshot.exists()) throw new Error('No existe una cuenta con ese código.');
     const friendUid = codeSnapshot.data().uid;
     if (friendUid === this.user.uid) throw new Error('No puedes enviarte una solicitud a ti mismo.');
@@ -254,26 +259,37 @@ export class Accounts {
     const pairKey = friendPairKey(this.user.uid, friendUid);
     const requestRef = doc(this.db, 'friendRequests', pairKey);
     const ownFriendRef = doc(this.db, 'users', this.user.uid, 'friends', friendUid);
-    await runTransaction(this.db, async (transaction) => {
-      const [friendship, request] = await Promise.all([
-        transaction.get(ownFriendRef),
-        transaction.get(requestRef),
-      ]);
-      if (friendship.exists()) throw new Error('Ya son amigos.');
-      if (request.exists() && request.data().status === 'pending') {
-        throw new Error('Ya hay una solicitud pendiente entre estas cuentas.');
-      }
-      transaction.set(requestRef, {
-        fromUid: this.user.uid,
-        toUid: friendUid,
-        status: 'pending',
-        createdAt: serverTimestamp(),
+    try {
+      await runTransaction(this.db, async (transaction) => {
+        const [friendship, request] = await Promise.all([
+          transaction.get(ownFriendRef),
+          transaction.get(requestRef),
+        ]);
+        if (friendship.exists()) throw new Error('Ya son amigos.');
+        if (request.exists() && request.data().status === 'pending') {
+          throw new Error('Ya hay una solicitud pendiente entre estas cuentas.');
+        }
+        transaction.set(requestRef, {
+          fromUid: this.user.uid,
+          toUid: friendUid,
+          status: 'pending',
+          createdAt: serverTimestamp(),
+        });
       });
-    });
+    } catch (error) {
+      if (error?.code === 'permission-denied') {
+        throw new Error('No se pudieron leer o guardar las solicitudes de amistad. Revisa las reglas actualizadas de Firestore.');
+      }
+      throw error;
+    }
 
     document.getElementById('account-friend-code-input').value = '';
     this.setActionStatus('Solicitud enviada.');
-    await this.refreshAll();
+    try {
+      await this.refreshAll();
+    } catch (error) {
+      this.setActionStatus(`Solicitud enviada, pero no se pudo actualizar la lista: ${messageFrom(error)}`, true);
+    }
   }
 
   async copyFriendCode() {
