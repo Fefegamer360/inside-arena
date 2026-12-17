@@ -1,7 +1,7 @@
 import { DeckBuilder } from './deckbuilder.js?v=20261217-4';
 import { Tabletop } from './tabletop.js?v=20261217-7';
 import { CardScanner } from './scanner.js';
-import { Multiplayer } from './multiplayer.js';
+import { Multiplayer } from './multiplayer.js?v=state-handshake-1';
 import { RulesViewer } from './rules.js';
 import { Accounts } from './accounts.js?v=firebase-4';
 

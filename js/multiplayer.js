@@ -123,10 +123,17 @@ export class Multiplayer {
       this.statusText.textContent = 'Conectado';
       document.getElementById('opponent-bar').classList.remove('hidden');
       this.log('¡Conexión establecida!');
-      if (this.getLocalState) this.sendState(this.getLocalState());
+      if (this.getLocalState) {
+        this.sendState(this.getLocalState(), conn);
+        conn.send({ type: 'state-request' });
+      }
     });
 
     conn.on('data', (payload) => {
+      if (payload?.type === 'state-request' && this.getLocalState) {
+        this.sendState(this.getLocalState(), conn);
+        return;
+      }
       if (payload?.type === 'state' && this.onOpponentState) {
         this.onOpponentState({ ...payload.data, peerId: conn.peer });
       }
@@ -145,7 +152,7 @@ export class Multiplayer {
     conn.on('error', (error) => this.log(`Error de conexión: ${error.message}`));
   }
 
-  sendState(state) {
+  sendState(state, targetConnection = null) {
     const payload = {
       type: 'state',
       data: {
@@ -153,8 +160,16 @@ export class Multiplayer {
         ...state,
       },
     };
-    for (const conn of this.connections.values()) {
-      if (conn.open) conn.send(payload);
+    const connections = targetConnection
+      ? [targetConnection]
+      : this.connections.values();
+    for (const conn of connections) {
+      if (!conn.open) continue;
+      try {
+        conn.send(payload);
+      } catch (error) {
+        this.log(`No se pudo enviar el estado público a ${conn.peer}: ${error.message}`);
+      }
     }
   }
 }
