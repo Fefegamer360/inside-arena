@@ -1,5 +1,5 @@
 export const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyB9l-VJ0UYepqdnZSdgH6JFKLbJfKbceo',
+  apiKey: 'AIzaSyB91-VJJOyUeqpdnZSdgH6JFKLbJfKbceo',
   authDomain: 'inside-arena.firebaseapp.com',
   databaseURL: 'https://inside-arena-default-rtdb.firebaseio.com',
   projectId: 'inside-arena',
