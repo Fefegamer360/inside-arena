@@ -1,4 +1,4 @@
-import { DeckBuilder } from './deckbuilder.js';
+import { DeckBuilder } from './deckbuilder.js?v=20261217-4';
 import { Tabletop } from './tabletop.js?v=20261217-3';
 import { CardScanner } from './scanner.js';
 import { Multiplayer } from './multiplayer.js';

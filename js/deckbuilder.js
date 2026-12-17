@@ -224,7 +224,7 @@ export class DeckBuilder {
       decrease.className = 'btn-xs';
       decrease.type = 'button';
       decrease.textContent = '−';
-      decrease.disabled = entry.qty <= 1;
+      decrease.disabled = entry.qty <= 0;
       decrease.setAttribute('aria-label', `Quitar una copia de ${entry.card.name}`);
       const quantity = document.createElement('input');
       quantity.className = 'deck-qty-input';
