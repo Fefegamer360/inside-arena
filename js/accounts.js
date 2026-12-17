@@ -1,4 +1,4 @@
-import { FIREBASE_CONFIG } from './firebase-config.js?v=20261217-2';
+import { FIREBASE_CONFIG } from './firebase-config.js?v=20261217-3';
 
 const FIREBASE_SDK_VERSION = '11.10.0';
 function messageFrom(error) {
