@@ -247,6 +247,33 @@ body {
   gap: 0.35rem;
 }
 
+.mana-pool-panel {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+
+.mana-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.mana-pool > span {
+  min-width: 34px;
+  padding: 0.18rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.mana-pool strong {
+  margin-left: 0.1rem;
+  color: var(--text);
+}
+
 .mini-counter {
   display: flex;
   justify-content: space-between;
@@ -291,7 +318,7 @@ body {
 
 .turn-controls {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
   flex: 0 0 auto;
@@ -307,6 +334,16 @@ body {
 .turn-controls .turn-actions {
   justify-content: flex-end;
   gap: 0.35rem;
+}
+
+.turn-controls .turn-mana {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.turn-mana .mana-pool {
+  flex-wrap: nowrap;
 }
 
 .bf-card.attacking {
@@ -359,6 +396,11 @@ body {
   border-radius: var(--radius);
   position: relative;
   overflow: hidden;
+}
+
+.battlefield.drop-target {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px rgba(240, 136, 62, 0.35);
 }
 
 .battlefield-watermark {
@@ -446,7 +488,7 @@ body {
   width: 80px;
   flex-shrink: 0;
   border-radius: 5px;
-  cursor: pointer;
+  cursor: grab;
   transition: transform 0.15s;
 }
 
@@ -1272,6 +1314,10 @@ body {
   .turn-controls {
     grid-template-columns: auto 1fr;
     gap: 0.35rem 0.6rem;
+  }
+
+  .turn-controls .turn-mana {
+    grid-column: 1 / -1;
   }
 
   .turn-controls .turn-actions {

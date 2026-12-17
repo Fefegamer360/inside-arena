@@ -4,8 +4,8 @@
 
 ## Funciones
 
-- **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía y Commander Tax; robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
-- **Reglas activas en la mesa:** turnos y fases, una tierra por turno, robo limitado al paso de robar, limpieza de mano a siete, enfermedad de invocación, prisa, defensor, vigilancia, atacantes/bloqueadoras y acciones básicas basadas en estado.
+- **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía, reserva de maná y Commander Tax; arrastrar cartas al campo, robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
+- **Reglas activas en la mesa:** turnos y fases, una tierra por turno, producción automática de maná al girar tierras básicas, pago de costes de maná, robo limitado al paso de robar, limpieza de mano a siete, enfermedad de invocación, prisa, defensor, vigilancia, atacantes/bloqueadoras y acciones básicas basadas en estado.
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall y nombres impresos en español, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt` con listas en español o inglés.
 - **Scanner:** OCR en inglés y español con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall que combinan varias lecturas y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
 - **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización inicial del estado público.

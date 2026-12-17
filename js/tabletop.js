@@ -6,6 +6,7 @@ export class Tabletop {
     this.state = {
       life: 40,
       counters: { poison: 0, energy: 0, tax: 0 },
+      manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
       library: [],
       hand: [],
       battlefield: [], // { uid, card, x, y, tapped, flipped, counters }
@@ -29,10 +30,17 @@ export class Tabletop {
       'Paso final',
       'Paso de limpieza',
     ];
+    this.manaColors = ['W', 'U', 'B', 'R', 'G', 'C'];
 
     this.contextTargetUid = null;
     this.bindUI();
     this.render();
+  }
+
+  clearManaPool() {
+    this.manaColors.forEach((color) => {
+      this.state.manaPool[color] = 0;
+    });
   }
 
   log(msg) {
@@ -52,6 +60,7 @@ export class Tabletop {
     return {
       life: this.state.life,
       counters: this.state.counters,
+      manaPool: this.state.manaPool,
       handCount: this.state.hand.length,
       libraryCount: this.state.library.length,
       battlefield: this.state.battlefield,
@@ -97,6 +106,27 @@ export class Tabletop {
     document.getElementById('zone-library-btn').addEventListener('click', () => this.openZoneModal('Mazo (Biblioteca)', 'library'));
 
     // Context menu actions
+    const battlefield = document.getElementById('battlefield');
+    battlefield.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      battlefield.classList.add('drop-target');
+    });
+    battlefield.addEventListener('dragleave', (event) => {
+      if (!battlefield.contains(event.relatedTarget)) battlefield.classList.remove('drop-target');
+    });
+    battlefield.addEventListener('drop', (event) => {
+      event.preventDefault();
+      battlefield.classList.remove('drop-target');
+      const uid = event.dataTransfer.getData('text/card-uid');
+      if (!uid) return;
+      const bounds = battlefield.getBoundingClientRect();
+      this.playFromHand(uid, {
+        x: event.clientX - bounds.left - 47,
+        y: event.clientY - bounds.top - 66,
+      });
+    });
+
     const menu = document.getElementById('card-context-menu');
     document.addEventListener('click', () => menu.classList.add('hidden'));
     menu.querySelectorAll('button').forEach((btn) => {
@@ -115,6 +145,148 @@ export class Tabletop {
     this.emitChange();
   }
 
+  isLand(card) {
+    const typeLine = (card.type_line || '').toLocaleLowerCase();
+    const name = [card.name, card.printed_name]
+      .filter(Boolean)
+      .join(' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase();
+    return typeLine.includes('land') || typeLine.includes('tierra') ||
+      /\b(island|isla|swamp|pantano|mountain|montana|forest|bosque|plains|planicie|llanura)\b/.test(name);
+  }
+
+  getLandManaColor(card) {
+    if (!this.isLand(card)) return null;
+    const normalized = [card.name, card.printed_name, card.type_line]
+      .filter(Boolean)
+      .join(' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase();
+    const landTypes = [
+      { color: 'W', names: ['plains', 'planicie', 'llanura'] },
+      { color: 'U', names: ['island', 'isla'] },
+      { color: 'B', names: ['swamp', 'pantano'] },
+      { color: 'R', names: ['mountain', 'montana'] },
+      { color: 'G', names: ['forest', 'bosque'] },
+    ];
+    const match = landTypes.find(({ names }) => names.some((name) => new RegExp(`(?:^|[^a-z])${name}(?:$|[^a-z])`).test(normalized)));
+    if (match) return match.color;
+    if (/(?:^|[^a-z])(?:wastes|yermos?)(?:$|[^a-z])/.test(normalized)) return 'C';
+    return null;
+  }
+
+  tapLandForMana(bfCard) {
+    if (!this.isLand(bfCard.card)) return false;
+    if (bfCard.tapped) {
+      this.log(`${bfCard.card.name} ya está girada y no puede producir maná.`);
+      return false;
+    }
+    const color = this.getLandManaColor(bfCard.card);
+    if (!color) {
+      this.log(`No pude determinar qué maná produce ${bfCard.card.name}.`);
+      return false;
+    }
+    bfCard.tapped = true;
+    this.state.manaPool[color] += 1;
+    this.log(`${bfCard.card.name} se giró y agregó {${color}} a tu reserva.`);
+    this.emitChange();
+    return true;
+  }
+
+  getManaPaymentPlan(card) {
+    const cost = card.mana_cost || '';
+    const symbols = [...cost.matchAll(/\{([^}]+)\}/g)].map((match) => match[1].toUpperCase());
+    const available = [];
+    for (const color of this.manaColors) {
+      for (let count = 0; count < this.state.manaPool[color]; count += 1) {
+        available.push({ color, landUid: null });
+      }
+    }
+    for (const permanent of this.state.battlefield) {
+      const color = this.getLandManaColor(permanent.card);
+      if (color && !permanent.tapped) available.push({ color, landUid: permanent.uid });
+    }
+
+    const requirements = [];
+    let generic = 0;
+    for (const symbol of symbols) {
+      if (/^\d+$/.test(symbol)) {
+        generic += Number(symbol);
+      } else if (symbol === 'X') {
+        continue;
+      } else if (/^[WUBRGC]$/.test(symbol)) {
+        requirements.push([{ color: symbol }]);
+      } else if (symbol.includes('/')) {
+        const options = symbol.split('/').flatMap((part) => {
+          if (/^\d+$/.test(part)) return [{ generic: Number(part) }];
+          if (/^[WUBRGC]$/.test(part)) return [{ color: part }];
+          return [];
+        });
+        if (!options.length) return null;
+        requirements.push(options);
+      } else if (symbol === 'S') {
+        generic += 1;
+      } else {
+        return null;
+      }
+    }
+
+    requirements.sort((left, right) => left.length - right.length);
+    const chooseGeneric = (start, remaining, used, chosen, continueWith) => {
+      if (remaining === 0) return continueWith(used, chosen);
+      for (let index = start; index < available.length; index += 1) {
+        if (used.has(index)) continue;
+        const nextUsed = new Set(used);
+        nextUsed.add(index);
+        const result = chooseGeneric(index + 1, remaining - 1, nextUsed, [...chosen, index], continueWith);
+        if (result) return result;
+      }
+      return null;
+    };
+    const chooseRequirements = (position, genericNeeded, used, selected) => {
+      if (position === requirements.length) {
+        return chooseGeneric(0, genericNeeded, used, [], (nextUsed, indices) => [...selected, ...indices]);
+      }
+      for (const option of requirements[position]) {
+        if (option.color) {
+          const index = available.findIndex((unit, i) => !used.has(i) && unit.color === option.color);
+          if (index === -1) continue;
+          const nextUsed = new Set(used);
+          nextUsed.add(index);
+          const result = chooseRequirements(position + 1, genericNeeded, nextUsed, [...selected, index]);
+          if (result) return result;
+        } else {
+          const result = chooseGeneric(0, option.generic, used, [], (nextUsed, indices) =>
+            chooseRequirements(position + 1, genericNeeded, nextUsed, [...selected, ...indices]));
+          if (result) return result;
+        }
+      }
+      return null;
+    };
+    const selected = chooseRequirements(0, generic, new Set(), []);
+    return selected ? selected.map((index) => available[index]) : null;
+  }
+
+  payManaCost(card) {
+    if (this.isLand(card)) return true;
+    const plan = this.getManaPaymentPlan(card);
+    if (!plan) {
+      this.log(`No tienes maná suficiente para lanzar ${card.name} (${card.mana_cost || 'coste desconocido'}).`);
+      return false;
+    }
+    const landsToTap = new Set(plan.map((unit) => unit.landUid).filter(Boolean));
+    for (const permanent of this.state.battlefield) {
+      if (!landsToTap.has(permanent.uid)) continue;
+      permanent.tapped = true;
+      this.state.manaPool[this.getLandManaColor(permanent.card)] += 1;
+    }
+    for (const unit of plan) this.state.manaPool[unit.color] -= 1;
+    return true;
+  }
+
   loadDeck(deck) {
     if (!deck) return;
     this.state.library = [];
@@ -129,6 +301,7 @@ export class Tabletop {
     this.state.landPlayed = 0;
     this.state.gameStarted = false;
     this.state.turnStartedDraw = false;
+    this.clearManaPool();
 
     deck.cards.forEach((entry) => {
       for (let i = 0; i < entry.qty; i++) {
@@ -214,6 +387,7 @@ export class Tabletop {
     if (this.state.phaseIndex === 4) {
       this.resolveCombatDamage();
     }
+    this.clearManaPool();
 
     this.state.phaseIndex += 1;
     this.state.phaseName = this.phases[this.state.phaseIndex];
@@ -247,6 +421,7 @@ export class Tabletop {
     this.state.phaseName = this.phases[0];
     this.state.landPlayed = 0;
     this.state.turnStartedDraw = false;
+    this.clearManaPool();
     this.state.battlefield.forEach((c) => {
       c.tapped = false;
       c.attacking = false;
@@ -311,8 +486,8 @@ export class Tabletop {
 
     for (let i = this.state.battlefield.length - 1; i >= 0; i -= 1) {
       const bfCard = this.state.battlefield[i];
-      const typeLine = (bfCard.card.type_line || '').toLower();
-      if (!typeLine.includes('creature')) continue;
+      const typeLine = (bfCard.card.type_line || '').toLowerCase();
+      if (!typeLine.includes('creature') && !typeLine.includes('criatura')) continue;
       const toughness = this.getCreatureToughness(bfCard.card);
       const lethalMarkedDamage = toughness !== null && (bfCard.damageMarked || 0) >= toughness;
       if ((toughness !== null && toughness <= 0) || lethalMarkedDamage) {
@@ -344,6 +519,11 @@ export class Tabletop {
   }
 
   addCardToBattlefield(card, x = 60 + Math.random() * 180, y = 60 + Math.random() * 120) {
+    const battlefield = document.getElementById('battlefield');
+    const cardWidth = window.innerWidth <= 768 ? 76 : 95;
+    const cardHeight = window.innerWidth <= 768 ? 107 : 132;
+    x = Math.max(0, Math.min(x, Math.max(0, battlefield.clientWidth - cardWidth)));
+    y = Math.max(0, Math.min(y, Math.max(0, battlefield.clientHeight - cardHeight)));
     this.state.battlefield.push({
       uid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
       card,
@@ -362,11 +542,11 @@ export class Tabletop {
     this.emitChange();
   }
 
-  playFromHand(uid) {
+  playFromHand(uid, position = null) {
     const idx = this.state.hand.findIndex((c) => c.uid === uid);
     if (idx === -1) return;
     const typeLine = (this.state.hand[idx].card.type_line || '').toLowerCase();
-    const isLand = typeLine.includes('land');
+    const isLand = this.isLand(this.state.hand[idx].card);
     const isInstant = typeLine.includes('instant');
     const isSorcery = typeLine.includes('sorcery');
     const isMainPhase = this.state.phaseIndex === 3 || this.state.phaseIndex === 5;
@@ -392,9 +572,14 @@ export class Tabletop {
         return;
       }
     }
+    const card = this.state.hand[idx].card;
+    if (!isLand && !this.payManaCost(card)) {
+      this.emitChange();
+      return;
+    }
     const [item] = this.state.hand.splice(idx, 1);
     if (isLand) this.state.landPlayed += 1;
-    this.addCardToBattlefield(item.card);
+    this.addCardToBattlefield(item.card, position?.x, position?.y);
     this.log(`${isLand ? 'Jugaste la tierra' : 'Lanzaste'} ${item.card.name}.`);
   }
 
@@ -409,7 +594,15 @@ export class Tabletop {
           this.log('No puedes girar o enderezar una criatura mientras participa en combate.');
           break;
         }
-        bfCard.tapped = !bfCard.tapped;
+        if (this.isLand(bfCard.card)) {
+          this.tapLandForMana(bfCard);
+          return;
+        }
+        if (this.state.phaseIndex !== 0) {
+          this.log('Solo puedes enderezar permanentes durante el paso de enderezar.');
+          break;
+        }
+        bfCard.tapped = false;
         break;
       case 'flip':
         bfCard.flipped = !bfCard.flipped;
@@ -549,6 +742,10 @@ export class Tabletop {
     document.getElementById('counter-poison').textContent = this.state.counters.poison;
     document.getElementById('counter-energy').textContent = this.state.counters.energy;
     document.getElementById('counter-tax').textContent = this.state.counters.tax;
+    this.manaColors.forEach((color) => {
+      const value = document.querySelector(`[data-mana="${color}"] strong`);
+      if (value) value.textContent = this.state.manaPool[color];
+    });
 
     document.getElementById('count-library').textContent = this.state.library.length;
     const mobileLibraryCount = document.getElementById('mobile-count-library');
@@ -563,10 +760,27 @@ export class Tabletop {
     handEl.innerHTML = '';
     this.state.hand.forEach((item) => {
       const div = document.createElement('div');
-      div.className = 'hand-card';
+      div.className = 'hand-card draggable-card';
+      div.draggable = true;
       div.innerHTML = `<img src="${item.card.image}" alt="${item.card.name}" />`;
       div.addEventListener('mouseenter', () => this.onInspectCard?.(item.card));
-      div.addEventListener('click', () => this.playFromHand(item.uid));
+      div.addEventListener('dragstart', (event) => {
+        event.dataTransfer.setData('text/card-uid', item.uid);
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      div.addEventListener('click', () => {
+        if (this.suppressHandClick) {
+          this.suppressHandClick = false;
+          return;
+        }
+        this.playFromHand(item.uid);
+      });
+      div.addEventListener('dragend', () => {
+        this.suppressHandClick = true;
+        window.setTimeout(() => {
+          this.suppressHandClick = false;
+        }, 350);
+      });
       handEl.appendChild(div);
     });
 
@@ -586,7 +800,15 @@ export class Tabletop {
       `;
 
       div.addEventListener('mouseenter', () => this.onInspectCard?.(bfCard.card));
+      div.addEventListener('click', () => {
+        if (this.suppressBattlefieldClick) {
+          this.suppressBattlefieldClick = false;
+          return;
+        }
+        if (this.isLand(bfCard.card)) this.tapLandForMana(bfCard);
+      });
       div.addEventListener('dblclick', () => {
+        if (this.isLand(bfCard.card)) return;
         if (bfCard.attacking || bfCard.blocking) {
           this.log('Quita primero la criatura del combate desde el menú contextual.');
           this.emitChange();
@@ -614,12 +836,17 @@ export class Tabletop {
       // Drag & Drop
       div.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        const startX = e.clientX - bfCard.x;
-        const startY = e.clientY - bfCard.y;
+        const bounds = bfEl.getBoundingClientRect();
+        const startX = e.clientX - bounds.left - bfCard.x;
+        const startY = e.clientY - bounds.top - bfCard.y;
+        let moved = false;
 
         const onMove = (ev) => {
-          bfCard.x = Math.max(0, ev.clientX - startX);
-          bfCard.y = Math.max(0, ev.clientY - startY);
+          const nextX = Math.max(0, Math.min(ev.clientX - bounds.left - startX, bfEl.clientWidth - div.offsetWidth));
+          const nextY = Math.max(0, Math.min(ev.clientY - bounds.top - startY, bfEl.clientHeight - div.offsetHeight));
+          moved ||= nextX !== bfCard.x || nextY !== bfCard.y;
+          bfCard.x = nextX;
+          bfCard.y = nextY;
           div.style.left = `${bfCard.x}px`;
           div.style.top = `${bfCard.y}px`;
         };
@@ -627,6 +854,12 @@ export class Tabletop {
         const onUp = () => {
           window.removeEventListener('mousemove', onMove);
           window.removeEventListener('mouseup', onUp);
+          if (moved) {
+            this.suppressBattlefieldClick = true;
+            window.setTimeout(() => {
+              this.suppressBattlefieldClick = false;
+            }, 350);
+          }
           this.emitChange();
         };
 

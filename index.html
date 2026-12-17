@@ -110,6 +110,17 @@
               <span class="muted">Fase</span>
               <strong id="phase-name">Primera fase principal</strong>
             </div>
+            <div class="turn-mana">
+              <span class="muted">Maná</span>
+              <div id="mana-pool" class="mana-pool" aria-label="Reserva de maná">
+                <span data-mana="W">W <strong>0</strong></span>
+                <span data-mana="U">U <strong>0</strong></span>
+                <span data-mana="B">B <strong>0</strong></span>
+                <span data-mana="R">R <strong>0</strong></span>
+                <span data-mana="G">G <strong>0</strong></span>
+                <span data-mana="C">C <strong>0</strong></span>
+              </div>
+            </div>
             <div class="turn-actions">
               <button id="btn-next-phase" class="btn-sm primary">Siguiente fase</button>
               <button id="btn-end-turn" class="btn-sm">Terminar turno</button>
@@ -142,7 +153,7 @@
             <div class="hand-content">
               <div class="hand-header">
                 <span>Tu Mano (<span id="count-hand">0</span>)</span>
-                <span class="hint">Tocá una carta para jugarla</span>
+                <span class="hint">Tocá para jugar · arrastrá al campo</span>
               </div>
               <div id="player-hand" class="player-hand"></div>
             </div>
