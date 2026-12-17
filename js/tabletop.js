@@ -744,7 +744,13 @@ export class Tabletop {
     document.getElementById('counter-tax').textContent = this.state.counters.tax;
     this.manaColors.forEach((color) => {
       const value = document.querySelector(`[data-mana="${color}"] strong`);
-      if (value) value.textContent = this.state.manaPool[color];
+      if (value) {
+        value.textContent = this.state.manaPool[color];
+        value.parentElement.setAttribute(
+          'aria-label',
+          `Maná ${value.parentElement.dataset.manaLabel}: ${this.state.manaPool[color]}`,
+        );
+      }
     });
 
     document.getElementById('count-library').textContent = this.state.library.length;

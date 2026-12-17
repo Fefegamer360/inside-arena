@@ -260,8 +260,12 @@ body {
 }
 
 .mana-pool > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12rem;
   min-width: 34px;
-  padding: 0.18rem 0.35rem;
+  padding: 0.14rem 0.25rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-card);
@@ -269,8 +273,34 @@ body {
   text-align: center;
 }
 
+.mana-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  padding: 2px;
+  border-radius: 50%;
+  color: #151515;
+  fill: currentColor;
+}
+
+.mana-icon-w { background: #f1d34b; }
+.mana-icon-u { background: #2597d1; }
+.mana-icon-b { background: #969ba0; }
+.mana-icon-r { background: #ed2929; }
+.mana-icon-g { background: #2ac34b; }
+.mana-icon-c { background: #858b91; }
+
+.mana-icon-w path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.mana-icon-w circle { fill: currentColor; }
+.mana-icon-b .mana-icon-cutout { fill: #969ba0; }
+
 .mana-pool strong {
-  margin-left: 0.1rem;
   color: var(--text);
 }
 
