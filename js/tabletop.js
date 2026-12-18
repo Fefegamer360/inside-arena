@@ -14,6 +14,18 @@ function canonicalAssignments(assignments = []) {
     .sort());
 }
 
+function canonicalBlockerOrder(order) {
+  if (!order || typeof order !== 'object' || Array.isArray(order)) return null;
+  const entries = Object.keys(order).sort().map((attackerUid) => {
+    const blockers = order[attackerUid];
+    if (!Array.isArray(blockers) ||
+      blockers.some((uid) => typeof uid !== 'string') ||
+      new Set(blockers).size !== blockers.length) return null;
+    return [attackerUid, [...blockers]];
+  });
+  return entries.some((entry) => entry === null) ? null : JSON.stringify(entries);
+}
+
 function containsOnly(source, allowed) {
   return Array.isArray(source) && source.every((value) =>
     typeof value === 'string' && allowed.has(value));
@@ -22,19 +34,27 @@ function containsOnly(source, allowed) {
 function canonicalCombatResult(result) {
   if (!result || !Array.isArray(result.playerDamage) ||
     !Array.isArray(result.creatureDamage) || !Array.isArray(result.blockedAttackerUids) ||
+    (result.lifeGain !== undefined && !Array.isArray(result.lifeGain)) ||
     result.playerDamage.some((damage) => !damage || typeof damage.playerId !== 'string' ||
       !Number.isInteger(damage.amount) || damage.amount < 0) ||
     result.creatureDamage.some((damage) => !damage || typeof damage.controllerId !== 'string' ||
       typeof damage.creatureUid !== 'string' || !Number.isInteger(damage.amount) || damage.amount < 0) ||
-    result.blockedAttackerUids.some((uid) => typeof uid !== 'string')) return null;
+    result.blockedAttackerUids.some((uid) => typeof uid !== 'string') ||
+    (result.lifeGain || []).some((gain) => !gain || typeof gain.playerId !== 'string' ||
+      !Number.isInteger(gain.amount) || gain.amount < 0)) return null;
   return JSON.stringify({
     combatId: result.combatId,
     attackerPlayerId: result.attackerPlayerId,
     defendingPlayerId: result.defendingPlayerId,
-    playerDamage: [...result.playerDamage].map(({ playerId, amount }) => `${playerId}\u0000${amount}`).sort(),
+    damageStep: result.damageStep || 'regular',
+    playerDamage: [...result.playerDamage]
+      .map(({ playerId, amount, sourceUid }) => `${playerId}\u0000${amount}\u0000${sourceUid || ''}`).sort(),
     creatureDamage: [...result.creatureDamage]
-      .map(({ controllerId, creatureUid, amount }) => `${controllerId}\u0000${creatureUid}\u0000${amount}`)
+      .map(({ controllerId, creatureUid, amount, deathtouch }) =>
+        `${controllerId}\u0000${creatureUid}\u0000${amount}\u0000${Boolean(deathtouch)}`)
       .sort(),
+    lifeGain: [...(result.lifeGain || [])]
+      .map(({ playerId, amount }) => `${playerId}\u0000${amount}`).sort(),
     blockedAttackerUids: [...result.blockedAttackerUids].sort(),
   });
 }
@@ -49,12 +69,16 @@ function combatPermanentSignature(permanent) {
     permanent.attackSelected,
     permanent.enteredThisTurn,
     permanent.counters || 0,
+    permanent.plusOneCounters || 0,
+    permanent.minusOneCounters || 0,
     permanent.damageMarked || 0,
+    Boolean(permanent.deathtouchDamageMarked),
     card.id || '',
     card.name || '',
     card.power ?? null,
     card.toughness ?? null,
     card.keywords || [],
+    card.colors || [],
     card.oracle_text || '',
     permanent.temporaryModifiers || [],
   ]);
@@ -64,6 +88,7 @@ export class Tabletop {
   constructor({
     onStateChange,
     onInspectCard,
+    onShowCard,
     canAct = () => true,
     getPlayerId = () => '',
     getTurnOrder = () => [],
@@ -72,6 +97,7 @@ export class Tabletop {
   }) {
     this.onStateChange = onStateChange;
     this.onInspectCard = onInspectCard;
+    this.onShowCard = onShowCard;
     this.externalCanAct = canAct;
     this.getPlayerId = getPlayerId;
     this.getTurnOrder = getTurnOrder;
@@ -196,7 +222,6 @@ export class Tabletop {
           card.blockingAttackerUid = null;
           card.wasBlocked = false;
           card.enteredThisTurn = false;
-          card.damageMarked = 0;
         });
         this.log('Comienza tu turno: tus permanentes se enderezan automáticamente.');
       } else if (event.type === 'draw') {
@@ -212,7 +237,8 @@ export class Tabletop {
         this.resolveSearchBasicLand(event.card);
       } else if (event.type === 'spell-effect') {
         const permanent = this.state.battlefield.find((item) =>
-          item.uid === event.targetCreatureUid && CombatEngine.isCreature(item));
+          item.uid === event.targetCreatureUid &&
+          CombatEngine.canBeTargetedBy(item, event.sourceCard));
         if (permanent) {
           permanent.temporaryModifiers ||= [];
           permanent.temporaryModifiers.push({
@@ -236,6 +262,8 @@ export class Tabletop {
         } else {
           this.moveResolvedSpellToGraveyard(spell, 'se resolvió');
         }
+      } else if (event.type === 'combat-priority-passed') {
+        this.advanceCombatAfterPriority(event);
       }
     }
     this.syncDisplayedRuleState();
@@ -265,6 +293,11 @@ export class Tabletop {
     }
     if (!this.rulesEngine) {
       this.log('Esperando a que se establezca el orden de turnos.');
+      return;
+    }
+    if (this.state.combat && this.state.combat.stage !== 'complete' &&
+      !this.rulesEngine.state.priorityWindow) {
+      this.log('No tienes prioridad durante este paso del combate.');
       return;
     }
     const actionId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -312,6 +345,35 @@ export class Tabletop {
     const result = combat?.result;
     const localPlayerId = this.getPlayerId() || 'local';
     const activePlayerId = this.rulesEngine?.state.activePlayerId;
+    const declaration = opponent?.blockerDeclaration;
+    const localCombat = this.state.combat;
+    if (localCombat?.stage === 'blockers' && localCombat.attackerPlayerId === localPlayerId &&
+      declaration?.confirmed && declaration.combatId === localCombat.id &&
+      this.rulesEngine?.state.activePlayerId === localPlayerId) {
+      const attackers = this.state.battlefield.filter((permanent) =>
+        localCombat.attackers.includes(permanent.uid) && permanent.attacking);
+      const validation = CombatEngine.validateBlockers({
+        defendingPlayerId: localCombat.defendingPlayerId,
+        attackers,
+        blockers: opponent.battlefield || [],
+        assignments: declaration.assignments,
+      });
+      if (!validation.legal) {
+        this.log(`Se rechazó la declaración de bloqueadoras: ${validation.reason}`);
+        return;
+      }
+      localCombat.blockerAssignments = validation.assignments;
+      localCombat.blockedAttackerUids = [...new Set(validation.assignments.map((entry) => entry.attackerUid))];
+      localCombat.blockerOrder = {};
+      for (const assignment of validation.assignments) {
+        localCombat.blockerOrder[assignment.attackerUid] ||= [];
+        localCombat.blockerOrder[assignment.attackerUid].push(assignment.blockerUid);
+      }
+      localCombat.stage = 'after-blockers';
+      this.openCombatPriorityWindow('after-blockers');
+      this.emitChange();
+      return;
+    }
     if (combat?.stage === 'blockers' && Array.isArray(combat.attackers) &&
       Array.isArray(opponent.battlefield) && opponent.peerId === activePlayerId &&
       combat.defendingPlayerId === localPlayerId && !this.observedCombats.has(combat.id)) {
@@ -319,18 +381,21 @@ export class Tabletop {
       this.observedCombats.set(combat.id, {
         attackerPlayerId: opponent.peerId,
         defendingPlayerId: localPlayerId,
+        attackerUids: [...declared],
         attackers: (opponent.battlefield || []).filter((permanent) =>
           permanent && declared.has(permanent.uid) && permanent.attacking)
           .map((permanent) => structuredClone(permanent)),
       });
     }
+    const resultStep = result?.damageStep || 'regular';
+    const resultKey = result?.combatId ? `${result.combatId}:${resultStep}` : null;
     if (result &&
-      !this.appliedCombatIds.has(result.combatId) &&
+      !this.appliedCombatIds.has(resultKey) &&
       opponent.peerId === result.attackerPlayerId &&
       result.defendingPlayerId === localPlayerId &&
       result.attackerPlayerId === activePlayerId &&
       combat.id === result.combatId &&
-      combat.stage === 'complete' &&
+      ['after-first-damage', 'after-regular-damage', 'end', 'complete'].includes(combat.stage) &&
       this.state.blockerDeclaration?.confirmed &&
       this.state.blockerDeclaration.combatId === combat.id &&
       canonicalAssignments(combat.blockerAssignments) !== null &&
@@ -353,6 +418,7 @@ export class Tabletop {
         [permanent.uid, permanent]));
       const observedAttackerUids = [...observedAttackers.keys()].sort();
       const declaredAttackerUids = [...declaredAttackers].sort();
+      const observedDeclaredUids = [...(observedCombat?.attackerUids || [])].sort();
       const assignedBlocked = [...new Set((combat.blockerAssignments || [])
         .map((entry) => entry.attackerUid))].sort();
       const declaredBlocked = [...(combat.blockedAttackerUids || [])].sort();
@@ -361,15 +427,18 @@ export class Tabletop {
         observedCombat.defendingPlayerId !== localPlayerId ||
         !containsOnly(combat.attackers, declaredAttackers) ||
         declaredAttackers.size !== combat.attackers.length ||
-        JSON.stringify(declaredAttackerUids) !== JSON.stringify(observedAttackerUids) ||
+        JSON.stringify(declaredAttackerUids) !== JSON.stringify(observedDeclaredUids) ||
         !containsOnly(snapshotAttackers, declaredAttackers) ||
         new Set(snapshotAttackers).size !== snapshotAttackers.length ||
-        JSON.stringify([...snapshotAttackers].sort()) !== JSON.stringify(declaredAttackerUids) ||
+        JSON.stringify([...snapshotAttackers].sort()) !== JSON.stringify(observedAttackerUids) ||
         combat.attackerSnapshot.some((permanent) =>
           !observedAttackers.has(permanent.uid) ||
           combatPermanentSignature(observedAttackers.get(permanent.uid)) !== combatPermanentSignature(permanent)) ||
         new Set(combat.blockedAttackerUids).size !== combat.blockedAttackerUids.length ||
-        JSON.stringify(assignedBlocked) !== JSON.stringify(declaredBlocked)) {
+        JSON.stringify(assignedBlocked) !== JSON.stringify(declaredBlocked) ||
+        canonicalBlockerOrder(combat.blockerOrder) === null ||
+        (observedCombat.blockerOrder &&
+          canonicalBlockerOrder(combat.blockerOrder) !== observedCombat.blockerOrder)) {
         this.log('Se rechazó un resultado con una lista de atacantes inconsistente.');
         return;
       }
@@ -383,10 +452,15 @@ export class Tabletop {
         blockedAttackerUids: combat.blockedAttackerUids,
         blockerOrder: combat.blockerOrder,
         damageAssignments: combat.damageAssignments,
+        damageStep: resultStep,
       });
       if (expected.legal && canonicalCombatResult(expected.result) !== null &&
         canonicalCombatResult(expected.result) === canonicalCombatResult(result)) {
         this.applyCombatResult(result);
+        observedCombat.attackers = (opponent.battlefield || [])
+          .filter((permanent) => declaredAttackers.has(permanent.uid) && permanent.attacking)
+          .map((permanent) => structuredClone(permanent));
+        observedCombat.blockerOrder ||= canonicalBlockerOrder(combat.blockerOrder);
       } else {
         this.log('Se rechazó un resultado de combate que no coincide con la declaración confirmada.');
       }
@@ -580,6 +654,10 @@ export class Tabletop {
   }
 
   showCardDetail(card) {
+    if (this.onShowCard) {
+      this.onShowCard(card);
+      return;
+    }
     const overlay = document.getElementById('modal-overlay');
     const title = document.getElementById('modal-title');
     const body = document.getElementById('modal-body');
@@ -1020,8 +1098,10 @@ export class Tabletop {
     });
     this.state.battlefield.forEach((c) => {
       c.damageMarked = 0;
+      c.deathtouchDamageMarked = false;
       c.temporaryModifiers = [];
     });
+    this.checkStateBasedActions();
     this.state.combat = null;
     this.state.blockerDeclaration = null;
   }
@@ -1036,7 +1116,9 @@ export class Tabletop {
       if (!typeLine.includes('creature') && !typeLine.includes('criatura')) continue;
       const toughness = this.getCreatureToughness(bfCard);
       const lethalMarkedDamage = toughness !== null && (bfCard.damageMarked || 0) >= toughness;
-      if ((toughness !== null && toughness <= 0) || lethalMarkedDamage) {
+      const lethalDamage = lethalMarkedDamage || bfCard.deathtouchDamageMarked;
+      if ((toughness !== null && toughness <= 0) ||
+        (lethalDamage && !CombatEngine.hasKeyword(bfCard, 'indestructible'))) {
         this.state.battlefield.splice(i, 1);
         this.state.graveyard.push({ uid: bfCard.uid, card: bfCard.card });
         this.log(`${bfCard.card.name} fue al cementerio por una acción basada en estado.`);
@@ -1095,12 +1177,15 @@ export class Tabletop {
       tapped: false,
       flipped: false,
       counters: 0,
+      plusOneCounters: 0,
+      minusOneCounters: 0,
       temporaryModifiers: [],
       ownerId: this.getPlayerId() || 'local',
       enteredThisTurn: true,
       attacking: false,
       blocking: false,
       damageMarked: 0,
+      deathtouchDamageMarked: false,
     };
     this.state.battlefield.push(permanent);
     return permanent;
@@ -1124,6 +1209,11 @@ export class Tabletop {
     if (this.state.combat && this.state.combat.stage !== 'complete' &&
       (isLand || !this.isInstant(card))) {
       this.log('Durante el combate solo puedes lanzar instantáneos compatibles.');
+      return;
+    }
+    if (this.state.combat && this.state.combat.stage !== 'complete' &&
+      !this.rulesEngine.state.priorityWindow) {
+      this.log('No tienes prioridad durante este paso del combate.');
       return;
     }
     const legality = this.rulesEngine.canPlayCard(playerId, card, isLand ? 'play-land' : 'cast');
@@ -1183,14 +1273,14 @@ export class Tabletop {
     if (spellEffect?.target === 'creature') {
       const targets = [
         ...this.state.battlefield
-          .filter((permanent) => CombatEngine.isCreature(permanent))
+          .filter((permanent) => CombatEngine.canBeTargetedBy(permanent, card))
           .map((permanent) => ({
             uid: permanent.uid,
             controllerId: permanent.ownerId || permanent.controllerId || playerId,
             name: permanent.card.name,
           })),
         ...this.getOpponentStates().flatMap((opponent) => (opponent.battlefield || [])
-          .filter((permanent) => CombatEngine.isCreature(permanent))
+          .filter((permanent) => CombatEngine.canBeTargetedBy(permanent, card))
           .map((permanent) => ({
             uid: permanent.uid,
             controllerId: permanent.ownerId || permanent.controllerId || opponent.peerId,
@@ -1283,10 +1373,18 @@ export class Tabletop {
         this.toggleBlock(bfCard);
         break;
       case 'counter-plus':
-        bfCard.counters += 1;
+        if (bfCard.counters && typeof bfCard.counters === 'object') {
+          bfCard.counters['+1/+1'] = CombatEngine.getPlusOneCounterCount(bfCard) + 1;
+        } else {
+          bfCard.plusOneCounters = CombatEngine.getPlusOneCounterCount(bfCard) + 1;
+        }
         break;
       case 'counter-minus':
-        bfCard.counters = Math.max(0, bfCard.counters - 1);
+        if (bfCard.counters && typeof bfCard.counters === 'object') {
+          bfCard.counters['+1/+1'] = Math.max(0, CombatEngine.getPlusOneCounterCount(bfCard) - 1);
+        } else {
+          bfCard.plusOneCounters = Math.max(0, CombatEngine.getPlusOneCounterCount(bfCard) - 1);
+        }
         break;
       case 'to-hand':
         this.state.battlefield.splice(idx, 1);
@@ -1339,20 +1437,148 @@ export class Tabletop {
     return (this.getOpponentStates() || []).find((opponent) => opponent.peerId === playerId);
   }
 
+  openCombatPriorityWindow(step) {
+    const combat = this.state.combat;
+    const playerId = this.getPlayerId() || 'local';
+    if (!combat || !this.rulesEngine) return false;
+    const windowId = `${combat.id}:${step}`;
+    const result = this.rulesEngine.startPriorityWindow(playerId, {
+      id: windowId,
+      combatId: combat.id,
+      step,
+    });
+    if (!result.accepted) {
+      this.log(result.reason);
+      return false;
+    }
+    combat.priorityWindowId = windowId;
+    return true;
+  }
+
+  hasCombatDamageSource(combat, damageStep) {
+    const defender = this.getRemoteState(combat.defendingPlayerId);
+    const attackers = this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking);
+    const blockers = (defender?.battlefield || []).filter((permanent) =>
+      combat.blockerAssignments.some((entry) => entry.blockerUid === permanent.uid));
+    return [...attackers, ...blockers].some((permanent) =>
+      CombatEngine.dealsDamageInStep(permanent, damageStep));
+  }
+
+  getCombatDamageAssignments(combat, damageStep) {
+    const defender = this.getRemoteState(combat.defendingPlayerId);
+    const attackers = this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking);
+    return CombatEngine.defaultDamageAssignments({
+      attackers,
+      blockers: defender?.battlefield || [],
+      blockerAssignments: combat.blockerAssignments,
+      blockerOrder: combat.blockerOrder,
+      defendingPlayerId: combat.defendingPlayerId,
+      damageStep,
+    });
+  }
+
+  hasDamageAssignmentDecision(combat, damageStep) {
+    const defender = this.getRemoteState(combat.defendingPlayerId);
+    const blockerMap = new Map((defender?.battlefield || []).map((blocker) => [blocker.uid, blocker]));
+    const attackers = this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking &&
+      CombatEngine.dealsDamageInStep(permanent, damageStep));
+    for (const attacker of attackers) {
+      const assigned = (combat.blockerOrder?.[attacker.uid] ||
+        combat.blockerAssignments
+          .filter((entry) => entry.attackerUid === attacker.uid)
+          .map((entry) => entry.blockerUid))
+        .map((uid) => blockerMap.get(uid))
+        .filter(Boolean);
+      if (!assigned.length) continue;
+      const firstBlocker = assigned[0];
+      const firstToughness = CombatEngine.getToughness(firstBlocker) ?? 0;
+      const alreadyLethal = firstToughness <= 0 ||
+        (firstBlocker.damageMarked || 0) >= firstToughness ||
+        firstBlocker.deathtouchDamageMarked;
+      const firstLethal = alreadyLethal
+        ? 0
+        : CombatEngine.hasKeyword(attacker, 'deathtouch|toque mortal')
+          ? 1
+          : firstToughness - (firstBlocker.damageMarked || 0);
+      const power = Math.max(0, CombatEngine.getPower(attacker) ?? 0);
+      if (assigned.length > 1 && power > 0) return true;
+      if (assigned.length === 1 && CombatEngine.hasKeyword(attacker, 'trample|arrollar') &&
+        power > firstLethal) return true;
+    }
+    return false;
+  }
+
+  advanceCombatAfterPriority(event) {
+    const combat = this.state.combat;
+    if (!combat || event.combatId !== combat.id ||
+      event.windowId !== `${combat.id}:${event.step}`) return;
+
+    if (event.step === 'beginning-of-combat' && combat.stage === 'beginning') {
+      combat.stage = 'attackers';
+      this.log('Elige y confirma tus atacantes.');
+    } else if (event.step === 'after-attackers' && combat.stage === 'after-attackers') {
+      combat.stage = 'blockers';
+      this.log('El jugador defensor puede declarar bloqueadoras.');
+    } else if (event.step === 'after-blockers' && combat.stage === 'after-blockers') {
+      combat.stage = 'damage';
+      combat.damageStep = this.hasCombatDamageSource(combat, 'first-strike')
+        ? 'first-strike'
+        : 'regular';
+      if (this.hasCombatDamageSource(combat, combat.damageStep)) {
+        if (!this.hasDamageAssignmentDecision(combat, combat.damageStep)) {
+          this.resolveCombat(this.getCombatDamageAssignments(combat, combat.damageStep));
+          return;
+        }
+        this.emitChange();
+        this.showDamageAssignment();
+        return;
+      }
+      this.resolveCombat([]);
+      return;
+    } else if (event.step === 'after-first-strike-damage' &&
+      combat.stage === 'after-first-damage') {
+      combat.damageAssignments = [];
+      combat.stage = 'damage';
+      combat.damageStep = 'regular';
+      if (this.hasCombatDamageSource(combat, 'regular')) {
+        if (!this.hasDamageAssignmentDecision(combat, 'regular')) {
+          this.resolveCombat(this.getCombatDamageAssignments(combat, 'regular'));
+          return;
+        }
+        this.emitChange();
+        this.showDamageAssignment();
+        return;
+      }
+      this.resolveCombat([]);
+      return;
+    } else if (event.step === 'end-of-combat' && combat.stage === 'end') {
+      combat.stage = 'complete';
+      this.log('El combate terminó.');
+    } else {
+      return;
+    }
+    this.emitChange();
+  }
+
   getIncomingCombat() {
     const localPlayerId = this.getPlayerId() || 'local';
     const activePlayerId = this.rulesEngine?.state.activePlayerId;
     return (this.getOpponentStates() || []).find((opponent) =>
       opponent.peerId === activePlayerId &&
       opponent.combat?.defendingPlayerId === localPlayerId &&
-      ['blockers', 'damage', 'complete'].includes(opponent.combat.stage));
+      ['blockers', 'after-blockers', 'damage', 'after-first-damage', 'after-regular-damage', 'end', 'complete']
+        .includes(opponent.combat.stage));
   }
 
   startCombat(defendingPlayerId) {
     const localPlayerId = this.getPlayerId() || 'local';
     if (!this.state.gameStarted || !this.rulesEngine ||
       this.rulesEngine.state.activePlayerId !== localPlayerId ||
-      this.rulesEngine.state.turnClosed || this.rulesEngine.state.stack.length || this.state.combat) {
+      this.rulesEngine.state.turnClosed || this.rulesEngine.state.stack.length ||
+      this.rulesEngine.state.priorityWindow || this.state.combat) {
       this.log('Solo el jugador activo puede iniciar un combate.');
       return false;
     }
@@ -1368,7 +1594,7 @@ export class Tabletop {
       id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
       attackerPlayerId: localPlayerId,
       defendingPlayerId,
-      stage: 'attackers',
+      stage: 'beginning',
       attackers: [],
       blockerAssignments: [],
       blockedAttackerUids: [],
@@ -1376,7 +1602,8 @@ export class Tabletop {
       damageAssignments: [],
       result: null,
     };
-    this.log('Selecciona las criaturas atacantes y confirma la declaración.');
+    this.openCombatPriorityWindow('beginning-of-combat');
+    this.log('Comienza el combate; ambos jugadores reciben prioridad.');
     this.emitChange();
     return true;
   }
@@ -1387,7 +1614,9 @@ export class Tabletop {
     if (!combat || combat.stage !== 'attackers' ||
       combat.attackerPlayerId !== localPlayerId ||
       this.rulesEngine?.state.activePlayerId !== localPlayerId ||
-      this.rulesEngine.state.turnClosed) {
+      this.rulesEngine.state.turnClosed || this.rulesEngine.state.priorityWindow ||
+      this.rulesEngine.state.stack.length ||
+      this.rulesEngine.state.priorityPlayerId !== localPlayerId) {
       this.log('No puedes confirmar atacantes en este momento.');
       return false;
     }
@@ -1413,8 +1642,9 @@ export class Tabletop {
       permanent.tapped = !CombatEngine.hasKeyword(permanent, 'vigilance|vigilancia');
     }
     combat.attackers = attackerUids;
-    combat.stage = 'blockers';
-    this.log(`Declaraste ${attackerUids.length} atacante(s). El jugador defensor debe declarar bloqueadoras.`);
+    combat.stage = 'after-attackers';
+    this.openCombatPriorityWindow('after-attackers');
+    this.log(`Declaraste ${attackerUids.length} atacante(s). Ambos jugadores reciben prioridad.`);
     this.emitChange();
     return true;
   }
@@ -1561,7 +1791,8 @@ export class Tabletop {
     if (!incoming || incoming.combat.stage !== 'blockers' ||
       declaration?.combatId !== incoming.combat.id ||
       declaration.defenderPlayerId !== localPlayerId ||
-      declaration.confirmed || this.rulesEngine?.state.turnClosed) {
+      declaration.confirmed || this.rulesEngine?.state.turnClosed ||
+      this.rulesEngine?.state.priorityWindow || this.rulesEngine?.state.stack.length) {
       this.log('No puedes confirmar bloqueadoras en este momento.');
       return false;
     }
@@ -1597,9 +1828,14 @@ export class Tabletop {
     const localPlayerId = this.getPlayerId() || 'local';
     const defender = combat && this.getRemoteState(combat.defendingPlayerId);
     const declaration = defender?.blockerDeclaration;
-    if (!combat || combat.stage !== 'blockers' ||
+    if (combat?.stage === 'damage' && combat.attackerPlayerId === localPlayerId) {
+      this.showDamageAssignment();
+      return true;
+    }
+    if (!combat || combat.stage !== 'after-blockers' ||
       combat.attackerPlayerId !== localPlayerId ||
       this.rulesEngine?.state.activePlayerId !== localPlayerId ||
+      this.rulesEngine?.state.priorityWindow || this.rulesEngine?.state.stack.length ||
       !declaration?.confirmed || declaration.combatId !== combat.id) {
       this.log('Espera a que el jugador defensor confirme sus bloqueadoras.');
       return false;
@@ -1626,6 +1862,7 @@ export class Tabletop {
       combat.blockerOrder[assignment.attackerUid].push(assignment.blockerUid);
     }
     combat.stage = 'damage';
+    combat.damageStep ||= 'regular';
     combat.damageAssignments = [];
     this.emitChange();
     this.showDamageAssignment();
@@ -1636,33 +1873,47 @@ export class Tabletop {
     const combat = this.state.combat;
     if (!combat || combat.stage !== 'damage') return;
     const defender = this.getRemoteState(combat.defendingPlayerId);
-    const attackers = this.state.battlefield.filter((permanent) => combat.attackers.includes(permanent.uid));
+    const attackers = this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking &&
+      CombatEngine.dealsDamageInStep(permanent, combat.damageStep));
     const blockers = defender?.battlefield || [];
     const defaults = CombatEngine.defaultDamageAssignments({
       attackers,
       blockers,
       blockerAssignments: combat.blockerAssignments,
       blockerOrder: combat.blockerOrder,
+      defendingPlayerId: combat.defendingPlayerId,
+      damageStep: combat.damageStep,
     });
     const saved = new Map((combat.damageAssignments || []).map((entry) =>
-      [`${entry.attackerUid}\u0000${entry.blockerUid}`, entry.amount]));
+      [entry.playerId
+        ? `${entry.attackerUid}\u0000player\u0000${entry.playerId}`
+        : `${entry.attackerUid}\u0000${entry.blockerUid}`, entry.amount]));
     const overlay = document.getElementById('modal-overlay');
     const title = document.getElementById('modal-title');
     const body = document.getElementById('modal-body');
-    title.textContent = 'Asignar daño de combate';
+    title.textContent = combat.damageStep === 'first-strike'
+      ? 'Asignar daño de dañar primero'
+      : 'Asignar daño de combate';
     body.replaceChildren();
 
     const note = document.createElement('p');
     note.className = 'muted';
-    note.textContent = 'Asigna toda la fuerza a las bloqueadoras en el orden elegido; el daño se aplica simultáneamente.';
+    note.textContent = 'Asigna toda la fuerza respetando el orden de bloqueadoras; el daño de este paso se aplica simultáneamente.';
     body.appendChild(note);
-    const assignments = new Map(defaults.map((entry) =>
-      [`${entry.attackerUid}\u0000${entry.blockerUid}`, entry.amount]));
+    const assignments = new Map(defaults.map((entry) => [
+      entry.playerId
+        ? `${entry.attackerUid}\u0000player\u0000${entry.playerId}`
+        : `${entry.attackerUid}\u0000${entry.blockerUid}`,
+      entry.amount,
+    ]));
 
     const persistDraft = () => {
       combat.damageAssignments = [...body.querySelectorAll('[data-damage-attacker]')].map((input) => ({
         attackerUid: input.dataset.damageAttacker,
-        blockerUid: input.dataset.damageBlocker,
+        ...(input.dataset.damagePlayer
+          ? { playerId: input.dataset.damagePlayer }
+          : { blockerUid: input.dataset.damageBlocker }),
         amount: input.value.trim() === '' ? Number.NaN : Number(input.value),
       }));
     };
@@ -1672,11 +1923,26 @@ export class Tabletop {
         .map((uid) => blockers.find((item) => item.uid === uid))
         .filter(Boolean);
       const heading = document.createElement('h4');
+      const wasBlocked = combat.blockedAttackerUids.includes(attacker.uid);
       heading.textContent = assigned.length
         ? `${attacker.card.name} (${CombatEngine.getPower(attacker)} de fuerza)`
-        : `${attacker.card.name}: sin bloqueadoras, hará daño al jugador defensor`;
+        : wasBlocked
+          ? `${attacker.card.name}: fue bloqueada, pero ya no tiene bloqueadoras en el campo`
+          : `${attacker.card.name}: sin bloqueadoras, hará daño al jugador defensor`;
       body.appendChild(heading);
-      if (!assigned.length) continue;
+      if (!assigned.length) {
+        if (wasBlocked && CombatEngine.hasKeyword(attacker, 'trample|arrollar')) {
+          this.addPlayerDamageInput({
+            body,
+            attacker,
+            defendingPlayerId: combat.defendingPlayerId,
+            saved,
+            assignments,
+            persistDraft,
+          });
+        }
+        continue;
+      }
 
       const list = document.createElement('div');
       list.className = 'combat-damage-list';
@@ -1693,7 +1959,8 @@ export class Tabletop {
           button.className = 'btn-xs';
           button.textContent = label;
           button.setAttribute('aria-label', `${delta < 0 ? 'Subir' : 'Bajar'} orden de ${blocker.card.name}`);
-          button.disabled = index + delta < 0 || index + delta >= assigned.length;
+          button.disabled = combat.blockerOrderLocked ||
+            index + delta < 0 || index + delta >= assigned.length;
           button.addEventListener('click', () => {
             persistDraft();
             const order = combat.blockerOrder[attacker.uid];
@@ -1718,6 +1985,16 @@ export class Tabletop {
         list.appendChild(row);
       });
       body.appendChild(list);
+      if (CombatEngine.hasKeyword(attacker, 'trample|arrollar')) {
+        this.addPlayerDamageInput({
+          body,
+          attacker,
+          defendingPlayerId: combat.defendingPlayerId,
+          saved,
+          assignments,
+          persistDraft,
+        });
+      }
     }
 
     const confirmButton = document.createElement('button');
@@ -1732,6 +2009,27 @@ export class Tabletop {
     overlay.classList.remove('hidden');
   }
 
+  addPlayerDamageInput({ body, attacker, defendingPlayerId, saved, assignments, persistDraft }) {
+    const row = document.createElement('div');
+    row.className = 'combat-assignment-row';
+    const label = document.createElement('span');
+    label.textContent = `Daño sobrante al jugador defensor`;
+    const input = document.createElement('input');
+    input.className = 'input-text combat-damage-input';
+    input.type = 'number';
+    input.min = '0';
+    input.step = '1';
+    input.inputMode = 'numeric';
+    input.setAttribute('aria-label', `Daño de ${attacker.card.name} al jugador defensor`);
+    input.dataset.damageAttacker = attacker.uid;
+    input.dataset.damagePlayer = defendingPlayerId;
+    const key = `${attacker.uid}\u0000player\u0000${defendingPlayerId}`;
+    input.value = String(saved.get(key) ?? assignments.get(key) ?? 0);
+    input.addEventListener('input', persistDraft);
+    row.append(label, input);
+    body.appendChild(row);
+  }
+
   resolveCombat(damageAssignments = this.state.combat?.damageAssignments || []) {
     const combat = this.state.combat;
     const localPlayerId = this.getPlayerId() || 'local';
@@ -1739,6 +2037,7 @@ export class Tabletop {
     if (!combat || combat.stage !== 'damage' ||
       combat.attackerPlayerId !== localPlayerId ||
       this.rulesEngine?.state.activePlayerId !== localPlayerId ||
+      this.rulesEngine?.state.priorityWindow || this.rulesEngine?.state.stack.length ||
       !defender?.blockerDeclaration?.confirmed ||
       defender.blockerDeclaration.combatId !== combat.id) {
       this.log('Este combate ya se resolvió o no está bajo tu autoridad.');
@@ -1762,28 +2061,40 @@ export class Tabletop {
       blockedAttackerUids: combat.blockedAttackerUids,
       blockerOrder: combat.blockerOrder,
       damageAssignments,
+      damageStep: combat.damageStep || 'regular',
     });
     if (!result.legal) {
       this.log(result.reason);
       return false;
     }
 
+    combat.damageAssignments = structuredClone(damageAssignments);
     combat.result = result.result;
-    combat.stage = 'complete';
     for (const uid of combat.blockedAttackerUids) {
       const attacker = this.state.battlefield.find((item) => item.uid === uid);
       if (attacker) attacker.wasBlocked = true;
     }
     this.applyCombatResult(result.result, false);
     document.getElementById('modal-overlay').classList.add('hidden');
-    this.log('El daño de combate se aplicó simultáneamente.');
+    if (result.result.damageStep === 'first-strike') {
+      combat.blockerOrderLocked = true;
+      combat.stage = 'after-first-damage';
+      this.openCombatPriorityWindow('after-first-strike-damage');
+    } else {
+      combat.stage = 'end';
+      this.openCombatPriorityWindow('end-of-combat');
+    }
+    this.log(`El daño de ${result.result.damageStep === 'first-strike' ? 'dañar primero' : 'combate normal'} se aplicó simultáneamente.`);
     this.emitChange();
     return true;
   }
 
   applyCombatResult(result, emit = true) {
-    if (!result?.combatId || this.appliedCombatIds.has(result.combatId)) return false;
-    this.appliedCombatIds.add(result.combatId);
+    const resultKey = result?.combatId
+      ? `${result.combatId}:${result.damageStep || 'regular'}`
+      : null;
+    if (!resultKey || this.appliedCombatIds.has(resultKey)) return false;
+    this.appliedCombatIds.add(resultKey);
     const localPlayerId = this.getPlayerId() || 'local';
     const destroyed = CombatEngine.applyDamage(this.state, localPlayerId, result);
     for (const damage of result.playerDamage) {
@@ -1793,6 +2104,9 @@ export class Tabletop {
       if (damage.controllerId === localPlayerId) {
         this.log(`${damage.amount} de daño de combate marcado en ${damage.creatureUid}.`);
       }
+    }
+    for (const gain of result.lifeGain || []) {
+      if (gain.playerId === localPlayerId) this.log(`Ganaste ${gain.amount} vidas por vínculo vital.`);
     }
     for (const uid of destroyed) this.log(`${uid} fue al cementerio por daño de combate.`);
     if (emit) this.emitChange();
@@ -1820,23 +2134,34 @@ export class Tabletop {
 
     if (combat?.attackerPlayerId === localPlayerId) {
       visible = true;
-      if (combat.stage === 'attackers') {
+      if (combat.stage === 'beginning') {
+        status.textContent = 'Inicio del combate: ambos jugadores reciben prioridad.';
+      } else if (combat.stage === 'attackers') {
         status.textContent = 'Selecciona varios atacantes en el campo y confirma.';
         createButton('Confirmar atacantes', 'confirm-attackers');
+      } else if (combat.stage === 'after-attackers') {
+        status.textContent = 'Declaración de atacantes confirmada; ambos jugadores reciben prioridad.';
       } else if (combat.stage === 'blockers') {
         const defender = this.getRemoteState(combat.defendingPlayerId);
         const declaration = defender?.blockerDeclaration;
         if (declaration?.combatId === combat.id && declaration.confirmed) {
-          status.textContent = 'Bloqueadoras confirmadas; el atacante debe asignar el daño.';
-          createButton('Asignar daño', 'assign-damage');
+          status.textContent = 'Bloqueadoras confirmadas; preparando prioridad antes del daño.';
         } else {
           status.textContent = 'Esperando la declaración de bloqueadoras.';
         }
+      } else if (combat.stage === 'after-blockers') {
+        status.textContent = 'Declaración de bloqueadoras confirmada; ambos jugadores reciben prioridad.';
       } else if (combat.stage === 'damage') {
-        status.textContent = 'Asigna daño y resuelve el combate.';
-        createButton('Asignar daño', 'assign-damage');
+        status.textContent = combat.damageStep === 'first-strike'
+          ? 'Asigna el daño del paso de dañar primero.'
+          : 'Asigna el daño del paso de daño normal.';
+        createButton('Revisar asignación', 'assign-damage');
+      } else if (combat.stage === 'after-first-damage') {
+        status.textContent = 'Daño de dañar primero aplicado; ambos jugadores reciben prioridad.';
+      } else if (combat.stage === 'after-regular-damage' || combat.stage === 'end') {
+        status.textContent = 'Daño normal aplicado; ambos jugadores reciben prioridad antes del fin del combate.';
       } else {
-        status.textContent = 'Daño de combate resuelto.';
+        status.textContent = 'Combate terminado.';
       }
     } else {
       const incoming = this.getIncomingCombat();
@@ -1845,12 +2170,22 @@ export class Tabletop {
         const declaration = this.state.blockerDeclaration;
         if (incoming.combat.stage === 'blockers' &&
           declaration?.combatId === incoming.combat.id && declaration.confirmed) {
-          status.textContent = 'Bloqueadoras confirmadas; espera la resolución del atacante.';
+          status.textContent = 'Bloqueadoras confirmadas; ambos jugadores reciben prioridad.';
         } else if (incoming.combat.stage === 'blockers') {
           status.textContent = 'Elige qué criaturas bloquean a cada atacante.';
           createButton('Declarar bloqueadoras', 'declare-blockers');
+        } else if (incoming.combat.stage === 'after-blockers') {
+          status.textContent = 'Declaración de bloqueadoras confirmada; ambos jugadores reciben prioridad.';
+        } else if (incoming.combat.stage === 'damage') {
+          status.textContent = incoming.combat.damageStep === 'first-strike'
+            ? 'El atacante está asignando daño de dañar primero.'
+            : 'El atacante está asignando daño normal.';
+        } else if (incoming.combat.stage === 'after-first-damage') {
+          status.textContent = 'Daño de dañar primero aplicado; ambos jugadores reciben prioridad.';
+        } else if (incoming.combat.stage === 'after-regular-damage' || incoming.combat.stage === 'end') {
+          status.textContent = 'Daño normal aplicado; ambos jugadores reciben prioridad antes del fin del combate.';
         } else if (incoming.combat.stage === 'complete') {
-          status.textContent = 'Daño de combate resuelto.';
+          status.textContent = 'Combate terminado.';
         }
       }
     }
@@ -1927,7 +2262,7 @@ export class Tabletop {
     if (!controls || !status || !stackItems || !passButton) return;
     const rules = this.rulesEngine?.state;
     const stack = rules?.stack || [];
-    const visible = Boolean(this.state.gameStarted && rules && stack.length);
+    const visible = Boolean(this.state.gameStarted && rules && (stack.length || rules.priorityWindow));
     controls.classList.toggle('hidden', !visible);
     stackItems.replaceChildren();
     if (!visible) return;
@@ -1936,9 +2271,12 @@ export class Tabletop {
     const hasPriority = rules.priorityPlayerId === localPlayerId;
     const lastPassedPlayerId = rules.passedPriorityIds?.at(-1);
     const previousPass = lastPassedPlayerId ? `${lastPassedPlayerId} pasó prioridad. ` : '';
+    const windowLabel = rules.priorityWindow
+      ? `Ventana de combate (${rules.priorityWindow.step}). `
+      : '';
     status.textContent = hasPriority
-      ? `${previousPass}Tienes prioridad.`
-      : `${previousPass}Prioridad de ${rules.priorityPlayerId}; esperando su decisión.`;
+      ? `${windowLabel}${previousPass}Tienes prioridad.`
+      : `${windowLabel}${previousPass}Prioridad de ${rules.priorityPlayerId}; esperando su decisión.`;
     passButton.hidden = !hasPriority;
     for (const [index, spell] of [...stack].reverse().entries()) {
       const item = document.createElement('li');
@@ -2147,6 +2485,7 @@ export class Tabletop {
         if (mobileHand) {
           this.selectedHandUid = item.uid;
           this.render();
+          this.onShowCard?.(item.card);
           return;
         }
         this.playFromHand(item.uid);
@@ -2167,10 +2506,23 @@ export class Tabletop {
       div.style.left = `${bfCard.x}px`;
       div.style.top = `${bfCard.y}px`;
       const imgSrc = bfCard.flipped ? bfCard.card.backImage : bfCard.card.image;
+      const plusOneCounters = CombatEngine.getPlusOneCounterCount(bfCard);
+      const otherCounters = bfCard.counters && typeof bfCard.counters === 'object' && !Array.isArray(bfCard.counters)
+        ? Object.entries(bfCard.counters)
+          .filter(([type, count]) => !/(?:\+1\/\+1|plus.?one)/i.test(type) && Number.isInteger(count) && count > 0)
+        : [];
       div.innerHTML = `
         <img src="${imgSrc}" alt="${bfCard.card.name}" />
-        ${bfCard.counters > 0 ? `<span class="counter-badge">+${bfCard.counters}/+${bfCard.counters}</span>` : ''}
+        ${plusOneCounters > 0 ? `<span class="counter-badge">+${plusOneCounters}/+${plusOneCounters}</span>` : ''}
       `;
+      if (otherCounters.length) {
+        const counterBadge = document.createElement('span');
+        counterBadge.className = 'other-counter-badge';
+        counterBadge.textContent = otherCounters
+          .map(([type, count]) => `${type} ${count}`)
+          .join(' · ');
+        div.appendChild(counterBadge);
+      }
 
       const cardImage = div.querySelector('img');
       cardImage.addEventListener('error', () => {
@@ -2191,6 +2543,7 @@ export class Tabletop {
           if (this.selectedBattlefieldUid !== bfCard.uid) {
             this.selectedBattlefieldUid = bfCard.uid;
             this.render();
+            this.onShowCard?.(bfCard.card);
             return;
           }
           this.togglePermanentTap(bfCard);
@@ -2286,7 +2639,7 @@ export class Tabletop {
               this.suppressBattlefieldClick = false;
             }, 350);
           }
-          this.emitChange();
+          if (moved) this.emitChange();
         };
 
         window.addEventListener('mousemove', onMove);

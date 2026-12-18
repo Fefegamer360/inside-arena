@@ -1,5 +1,5 @@
 import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
-import { Tabletop } from './tabletop.js?v=combat-basic-1';
+import { Tabletop } from './tabletop.js?v=mobile-board-3';
 import { Multiplayer } from './multiplayer.js?v=connection-lifecycle-2';
 import { Accounts } from './accounts.js?v=firebase-4';
 
@@ -42,6 +42,17 @@ const syncGameControlsForViewport = () => {
   else mobileGameControls.setAttribute('open', '');
 };
 syncGameControlsForViewport();
+mobileGameControls?.addEventListener('click', (event) => {
+  if (!mobileGameControlsMedia.matches ||
+      !(event.target instanceof Element) ||
+      !event.target.closest('button:not(.btn-icon):not(.btn-xs)')) return;
+  requestAnimationFrame(() => mobileGameControls.removeAttribute('open'));
+});
+document.addEventListener('click', (event) => {
+  if (!mobileGameControlsMedia.matches || !mobileGameControls?.open ||
+      mobileGameControls.contains(event.target)) return;
+  mobileGameControls.removeAttribute('open');
+});
 mobileGameControlsMedia.addEventListener('change', () => {
   syncGameControlsForViewport();
   requestAnimationFrame(syncDockActiveIndicator);
@@ -124,8 +135,14 @@ navTabs.addEventListener('click', (event) => {
 }, true);
 
 // Modal Close
-document.getElementById('modal-close').addEventListener('click', () => {
-  document.getElementById('modal-overlay').classList.add('hidden');
+const modalOverlay = document.getElementById('modal-overlay');
+const closeModal = () => modalOverlay.classList.add('hidden');
+document.getElementById('modal-close').addEventListener('click', closeModal);
+modalOverlay.addEventListener('click', (event) => {
+  if (event.target === modalOverlay) closeModal();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !modalOverlay.classList.contains('hidden')) closeModal();
 });
 
 // Card Inspector
@@ -140,32 +157,85 @@ function inspectCard(card) {
   `;
 }
 
+function showCardDetails(card) {
+  if (!card) return;
+  const title = document.getElementById('modal-title');
+  const body = document.getElementById('modal-body');
+  title.textContent = card.name || 'Carta';
+  body.replaceChildren();
+
+  const layout = document.createElement('div');
+  layout.className = 'card-detail';
+  if (card.image) {
+    const image = document.createElement('img');
+    image.src = card.image;
+    image.alt = card.name || 'Carta';
+    image.className = 'card-detail-image';
+    body.appendChild(layout);
+    layout.appendChild(image);
+  } else {
+    body.appendChild(layout);
+  }
+
+  const copy = document.createElement('div');
+  copy.className = 'card-detail-copy';
+  layout.appendChild(copy);
+  const faces = Array.isArray(card.card_faces) && card.card_faces.length
+    ? card.card_faces
+    : Array.isArray(card.faces) && card.faces.length
+      ? card.faces
+      : [card];
+
+  faces.forEach((face, index) => {
+    const section = document.createElement('section');
+    section.className = 'card-detail-section';
+    if (faces.length > 1) {
+      const faceTitle = document.createElement('strong');
+      faceTitle.textContent = face.name || `Cara ${index + 1}`;
+      section.appendChild(faceTitle);
+    }
+
+    const appendField = (label, value) => {
+      if (!value) return;
+      const field = document.createElement('p');
+      field.className = 'card-detail-section';
+      const heading = document.createElement('span');
+      heading.className = 'card-detail-heading';
+      heading.textContent = label;
+      const text = document.createElement('span');
+      text.textContent = value;
+      field.append(heading, text);
+      section.appendChild(field);
+    };
+
+    appendField('Coste de maná', face.mana_cost || card.mana_cost);
+    appendField('Tipo', face.type_line || card.type_line);
+    const stats = face.power !== undefined || face.toughness !== undefined
+      ? `${face.power ?? '—'} / ${face.toughness ?? '—'}`
+      : card.power !== undefined || card.toughness !== undefined
+        ? `${card.power ?? '—'} / ${card.toughness ?? '—'}`
+        : '';
+    appendField('Fuerza / resistencia', stats);
+    const keywords = Array.isArray(face.keywords) && face.keywords.length
+      ? face.keywords
+      : Array.isArray(card.keywords)
+        ? card.keywords
+        : [];
+    appendField('Habilidades', keywords.join(' · '));
+    appendField('Texto Oracle', face.oracle_text || card.oracle_text || 'Sin texto de Oracle disponible.');
+    copy.appendChild(section);
+  });
+
+  modalOverlay.classList.remove('hidden');
+}
+
 // Initialize Multiplayer
 let multiplayer;
 const opponentStates = new Map();
 let selectedOpponentId = '';
 
 function showOpponentCard(card) {
-  const overlay = document.getElementById('modal-overlay');
-  const title = document.getElementById('modal-title');
-  const body = document.getElementById('modal-body');
-  title.textContent = card.name || 'Carta';
-  body.replaceChildren();
-  if (card.image) {
-    const image = document.createElement('img');
-    image.src = card.image;
-    image.alt = card.name || 'Carta';
-    image.className = 'opponent-card-detail-image';
-    body.appendChild(image);
-  }
-  const type = document.createElement('p');
-  type.className = 'muted';
-  type.textContent = card.type_line || '';
-  body.appendChild(type);
-  const text = document.createElement('p');
-  text.textContent = card.oracle_text || '';
-  body.appendChild(text);
-  overlay.classList.remove('hidden');
+  showCardDetails(card);
 }
 
 function renderOpponentCards(containerId, cards, isBattlefield = false) {
@@ -191,6 +261,21 @@ function renderOpponentCards(containerId, cards, isBattlefield = false) {
       image.alt = card.name || 'Carta';
       image.loading = 'lazy';
       cardEl.appendChild(image);
+    }
+    const counterEntries = typeof item.counters === 'number'
+      ? [['+1/+1', item.counters]]
+      : item.counters && typeof item.counters === 'object'
+        ? Object.entries(item.counters)
+        : [];
+    const visibleCounters = counterEntries
+      .filter(([, count]) => Number.isInteger(count) && count > 0);
+    if (visibleCounters.length) {
+      const counters = document.createElement('span');
+      counters.className = 'opp-card-counters';
+      counters.textContent = visibleCounters
+        .map(([type, count]) => `${type} ${count}`)
+        .join(' · ');
+      cardEl.appendChild(counters);
     }
     const name = document.createElement('span');
     name.textContent = card.printed_name || card.name || 'Carta';
@@ -259,6 +344,7 @@ document.getElementById('opponent-select').addEventListener('change', (event) =>
 
 const tabletop = new Tabletop({
   onInspectCard: inspectCard,
+  onShowCard: showCardDetails,
   canAct: () => !multiplayer || multiplayer.canTakeTurn(),
   getPlayerId: () => multiplayer?.peer?.id || '',
   getTurnOrder: () => multiplayer?.turnControl?.turnOrder || [],

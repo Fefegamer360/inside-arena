@@ -5,6 +5,13 @@ import {
 
 const NONCREATURE_PERMANENTS = /\b(artifact|enchantment|planeswalker|battle|artefacto|encantamiento|planeswalker|batalla)\b/i;
 const SPELL_TYPES = /\b(creature|instant|sorcery|artifact|enchantment|planeswalker|battle|criatura|instantáneo|conjuro|artefacto|encantamiento|batalla)\b/i;
+const COMBAT_PRIORITY_STEPS = new Set([
+  'beginning-of-combat',
+  'after-attackers',
+  'after-blockers',
+  'after-first-strike-damage',
+  'end-of-combat',
+]);
 
 function isLand(card) {
   return /\b(land|tierra)\b/i.test(card?.type_line || '');
@@ -47,6 +54,7 @@ export class RulesEngine {
       priorityPlayerId: firstPlayerId,
       passedPriorityIds: [],
       stack: [],
+      priorityWindow: null,
       turnNumber: 1,
       landPlays: Object.fromEntries(playerIds.map((playerId) => [playerId, 0])),
       playedNonLand: Object.fromEntries(playerIds.map((playerId) => [playerId, false])),
@@ -87,6 +95,9 @@ export class RulesEngine {
       ? []
       : snapshot.state.passedPriorityIds;
     const stack = snapshot.state.stack === undefined ? [] : snapshot.state.stack;
+    const priorityWindow = snapshot.state.priorityWindow === undefined
+      ? null
+      : snapshot.state.priorityWindow;
     const events = snapshot.events === undefined ? [] : snapshot.events;
     if (!snapshot.playerIds.includes(priorityPlayerId) ||
       !Array.isArray(passedPriorityIds) ||
@@ -94,18 +105,27 @@ export class RulesEngine {
       new Set(passedPriorityIds).size !== passedPriorityIds.length ||
       !Array.isArray(stack) ||
       passedPriorityIds.length >= snapshot.playerIds.length ||
-      (!stack.length && passedPriorityIds.length > 0) ||
+      (!stack.length && passedPriorityIds.length > 0 && !priorityWindow) ||
       (passedPriorityIds.length > 0 &&
         snapshot.playerIds[(snapshot.playerIds.indexOf(passedPriorityIds.at(-1)) + 1) %
           snapshot.playerIds.length] !== priorityPlayerId) ||
       stack.some((item, index) => !validStackItem(item, index, stack, snapshot.playerIds)) ||
-      new Set(stack.map((spell) => spell.id)).size !== stack.length) {
+      new Set(stack.map((spell) => spell.id)).size !== stack.length ||
+      (priorityWindow !== null && (priorityWindow?.kind !== 'combat' ||
+        typeof priorityWindow.id !== 'string' || typeof priorityWindow.combatId !== 'string' ||
+        !COMBAT_PRIORITY_STEPS.has(priorityWindow.step) ||
+        priorityWindow.id !== `${priorityWindow.combatId}:${priorityWindow.step}`))) {
       throw new TypeError('La prioridad o la pila recibida no es válida.');
     }
     if (!Array.isArray(events) || events.some((event) => {
-      if (!event || !['untap', 'draw', 'draw-skipped', 'cleanup', 'spell-resolved', 'spell-countered', 'spell-effect', 'ability-resolved']
+      if (!event || !['untap', 'draw', 'draw-skipped', 'cleanup', 'spell-resolved', 'spell-countered', 'spell-effect', 'ability-resolved', 'combat-priority-passed']
         .includes(event.type)) return true;
       if (event.playerId && !snapshot.playerIds.includes(event.playerId)) return true;
+      if (event.type === 'combat-priority-passed') {
+        return typeof event.combatId !== 'string' || typeof event.windowId !== 'string' ||
+          !COMBAT_PRIORITY_STEPS.has(event.step) ||
+          event.windowId !== `${event.combatId}:${event.step}`;
+      }
       if (event.type === 'ability-resolved') {
         return event.abilityKind !== 'search-basic-land' || typeof event.sourceUid !== 'string' ||
           !event.card || !getSupportedActivatedAbilities(event.card)
@@ -118,9 +138,12 @@ export class RulesEngine {
           candidate.spell?.effect?.kind === 'temporary-creature-modifier' &&
           candidate.spell.targetCreatureUid === event.targetCreatureUid &&
           candidate.spell.targetControllerId === event.playerId &&
+          candidate.spell.casterId === event.casterId &&
+          JSON.stringify(candidate.spell.card) === JSON.stringify(event.sourceCard) &&
           JSON.stringify(candidate.spell.effect) === JSON.stringify(event.effect));
         return !snapshot.playerIds.includes(event.playerId) ||
-          typeof event.targetCreatureUid !== 'string' || !matchingResolution;
+          typeof event.targetCreatureUid !== 'string' ||
+          !snapshot.playerIds.includes(event.casterId) || !event.sourceCard || !matchingResolution;
       }
       return !event.spell || typeof event.spell.cardUid !== 'string' ||
         !snapshot.playerIds.includes(event.spell.casterId) ||
@@ -147,6 +170,7 @@ export class RulesEngine {
       priorityPlayerId,
       passedPriorityIds: [...passedPriorityIds],
       stack: structuredClone(stack),
+      priorityWindow: priorityWindow ? structuredClone(priorityWindow) : null,
       turnNumber: snapshot.state.turnNumber,
       landPlays,
       playedNonLand,
@@ -171,6 +195,7 @@ export class RulesEngine {
         return { legal: false, reason: 'Solo el jugador activo puede jugar tierras.' };
       }
       if (this.state.stack.length) return { legal: false, reason: 'No puedes jugar tierras mientras hay hechizos en la pila.' };
+      if (this.state.priorityWindow) return { legal: false, reason: 'No puedes jugar tierras durante una ventana de prioridad de combate.' };
       if (this.state.turnClosed) return { legal: false, reason: 'Ya no puedes realizar acciones este turno.' };
       if (!isLand(card)) return { legal: false, reason: 'La carta no es una tierra.' };
       if (this.state.landPlays[playerId] >= 1) {
@@ -194,6 +219,9 @@ export class RulesEngine {
       }
       if (this.state.stack.length) {
         return { legal: false, reason: 'Este hechizo solo puede lanzarse con la pila vacía.' };
+      }
+      if (this.state.priorityWindow) {
+        return { legal: false, reason: 'Durante el combate solo puedes lanzar instantáneos.' };
       }
       if (this.state.turnClosed) return { legal: false, reason: 'Ya no puedes realizar acciones este turno.' };
     }
@@ -301,7 +329,7 @@ export class RulesEngine {
     if (playerId !== this.state.priorityPlayerId) {
       return { accepted: false, reason: 'No tienes prioridad.' };
     }
-    if (!this.state.stack.length) {
+    if (!this.state.stack.length && !this.state.priorityWindow) {
       return { accepted: false, reason: 'No hay hechizos pendientes en la pila.' };
     }
 
@@ -312,6 +340,21 @@ export class RulesEngine {
       this.state.revision += 1;
       this.events = [];
       return { accepted: true, resolved: null };
+    }
+
+    if (!this.state.stack.length) {
+      const window = this.state.priorityWindow;
+      this.state.priorityWindow = null;
+      this.state.priorityPlayerId = this.state.activePlayerId;
+      this.state.passedPriorityIds = [];
+      this.state.revision += 1;
+      this.events = [{
+        type: 'combat-priority-passed',
+        combatId: window.combatId,
+        windowId: window.id,
+        step: window.step,
+      }];
+      return { accepted: true, resolved: null, events: this.events };
     }
 
     const spell = this.state.stack.pop();
@@ -340,6 +383,8 @@ export class RulesEngine {
       events.push({
         type: 'spell-effect',
         playerId: spell.targetControllerId,
+        casterId: spell.casterId,
+        sourceCard: spell.card,
         targetCreatureUid: spell.targetCreatureUid,
         effect: spell.effect,
       });
@@ -356,7 +401,7 @@ export class RulesEngine {
     if (playerId !== this.state.activePlayerId) {
       return { accepted: false, reason: 'Solo el jugador activo puede terminar su turno.' };
     }
-    if (this.state.stack.length || this.state.priorityPlayerId !== playerId) {
+    if (this.state.stack.length || this.state.priorityWindow || this.state.priorityPlayerId !== playerId) {
       return { accepted: false, reason: 'No puedes terminar el turno mientras hay prioridad o hechizos pendientes.' };
     }
     const endingPlayerId = this.state.activePlayerId;
@@ -379,6 +424,23 @@ export class RulesEngine {
   nextPlayer(playerId) {
     const index = this.playerIds.indexOf(playerId);
     return this.playerIds[(index + 1) % this.playerIds.length];
+  }
+
+  startPriorityWindow(playerId, { id, combatId, step } = {}) {
+    if (playerId !== this.state.activePlayerId ||
+      playerId !== this.state.priorityPlayerId ||
+      this.state.stack.length ||
+      this.state.priorityWindow ||
+      typeof id !== 'string' || typeof combatId !== 'string' ||
+      !COMBAT_PRIORITY_STEPS.has(step) || id !== `${combatId}:${step}`) {
+      return { accepted: false, reason: 'No se puede iniciar esta ventana de prioridad.' };
+    }
+    this.state.priorityWindow = { kind: 'combat', id, combatId, step };
+    this.state.passedPriorityIds = [];
+    this.state.priorityPlayerId = this.state.activePlayerId;
+    this.state.revision += 1;
+    this.events = [];
+    return { accepted: true };
   }
 
   acceptActionId(actionId) {

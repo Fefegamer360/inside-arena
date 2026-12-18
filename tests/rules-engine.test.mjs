@@ -194,3 +194,34 @@ test('rejects duplicate action IDs and restores simplified snapshots', () => {
   assert.equal(restored.state.landPlays.a, 1);
   assert.equal(restored.state.activePlayerId, 'a');
 });
+
+test('combat priority windows allow instant responses and advance only after all players pass', () => {
+  const engine = new RulesEngine(PLAYERS, 'a');
+  assert.equal(engine.startPriorityWindow('a', {
+    id: 'combat-1:after-blockers',
+    combatId: 'combat-1',
+    step: 'after-blockers',
+  }).accepted, true);
+  assert.equal(engine.canPlayCard('a', creature).legal, false);
+  assert.equal(engine.canPlayCard('a', instant).legal, true);
+  assert.equal(engine.finishTurn('a').accepted, false);
+
+  engine.passPriority('a');
+  assert.equal(engine.canPlayCard('b', instant).legal, true);
+  assert.equal(engine.playNonLandCard(
+    'b', growth, 'combat-response', null, 'growth-card', 'bear-uid', 'a',
+  ).legal, true);
+  assert.equal(engine.state.priorityWindow.step, 'after-blockers');
+  engine.passPriority('b');
+  const resolved = engine.passPriority('a');
+  assert.equal(resolved.resolved.card.name, growth.name);
+  assert.equal(engine.state.priorityWindow.step, 'after-blockers');
+  assert.equal(engine.state.priorityPlayerId, 'a');
+
+  engine.passPriority('a');
+  const passed = engine.passPriority('b');
+  assert.equal(passed.events[0].type, 'combat-priority-passed');
+  assert.equal(passed.events[0].step, 'after-blockers');
+  assert.equal(engine.state.priorityWindow, null);
+  assert.doesNotThrow(() => RulesEngine.fromSnapshot(engine.getSnapshot()));
+});

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261218-24" />
+  <link rel="stylesheet" href="styles/main.css?v=mobile-board-4" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
@@ -150,20 +150,23 @@
               </div>
               <div class="opponent-board-label">Campo del oponente (<span id="opp-battlefield-count">0</span>)</div>
               <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
-              <div class="opponent-public-zones">
-                <details class="opponent-zone">
-                  <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
-                  <div id="opp-graveyard-preview" class="opp-public-cards"></div>
-                </details>
-                <details class="opponent-zone">
-                  <summary>Exilio (<span id="opp-exile-count">0</span>)</summary>
-                  <div id="opp-exile-preview" class="opp-public-cards"></div>
-                </details>
-                <details class="opponent-zone">
-                  <summary>Comandante (<span id="opp-command-count">0</span>)</summary>
-                  <div id="opp-command-preview" class="opp-public-cards"></div>
-                </details>
-              </div>
+              <details class="opponent-public-zones">
+                <summary>Zonas públicas del oponente</summary>
+                <div class="opponent-public-zone-list">
+                  <details class="opponent-zone">
+                    <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
+                    <div id="opp-graveyard-preview" class="opp-public-cards"></div>
+                  </details>
+                  <details class="opponent-zone">
+                    <summary>Exilio (<span id="opp-exile-count">0</span>)</summary>
+                    <div id="opp-exile-preview" class="opp-public-cards"></div>
+                  </details>
+                  <details class="opponent-zone">
+                    <summary>Comandante (<span id="opp-command-count">0</span>)</summary>
+                    <div id="opp-command-preview" class="opp-public-cards"></div>
+                  </details>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -196,7 +199,7 @@
             <div class="hand-content">
               <div class="hand-header">
                 <span>Tu Mano (<span id="count-hand">0</span>)</span>
-                <span class="hint">Selecciona · mantén pulsada para ampliar</span>
+                <span class="hint">Toca para inspeccionar · arrastra para jugar</span>
                 <button id="btn-play-selected" class="btn-xs" type="button" disabled hidden>Jugar seleccionada</button>
               </div>
               <div id="player-hand" class="player-hand"></div>
@@ -418,10 +421,10 @@
 
   <!-- Modal for Zone Viewer / Import -->
   <div id="modal-overlay" class="modal-overlay hidden">
-    <div class="modal-box">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-header">
         <h3 id="modal-title">Zona</h3>
-        <button id="modal-close" class="btn-xs">✕</button>
+        <button id="modal-close" class="btn-xs" type="button" aria-label="Cerrar">✕</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
     </div>
@@ -437,6 +440,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261218-32"></script>
+  <script type="module" src="js/app.js?v=mobile-board-4"></script>
 </body>
 </html>

@@ -27,7 +27,15 @@ function creature(uid, ownerId, power, toughness, options = {}) {
   };
 }
 
-function resolveCombat({ attackers, blockers = [], assignments = [], blocked = [], order = {}, damage = [] }) {
+function resolveCombat({
+  attackers,
+  blockers = [],
+  assignments = [],
+  blocked = [],
+  order = {},
+  damage = [],
+  damageStep = 'regular',
+}) {
   return CombatEngine.resolveDamage({
     combatId: 'combat-1',
     attackerPlayerId: 'attacker',
@@ -38,6 +46,7 @@ function resolveCombat({ attackers, blockers = [], assignments = [], blocked = [
     blockedAttackerUids: blocked,
     blockerOrder: order,
     damageAssignments: damage,
+    damageStep,
   });
 }
 
@@ -229,6 +238,20 @@ test('una bloqueadora no puede bloquear dos atacantes diferentes', () => {
   assert.equal(result.legal, false);
 });
 
+test('una bloqueadora confirmada se valida con su asignación ya marcada en el estado', () => {
+  const attacker = creature('attacker', 'attacker', 2, 2, { attacking: true });
+  const blocker = creature('blocker', 'defender', 2, 2, {
+    blocking: true,
+    blockingAttackerUid: attacker.uid,
+  });
+  assert.equal(CombatEngine.validateBlockers({
+    defendingPlayerId: 'defender',
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+  }).legal, true);
+});
+
 test('el daño simultáneo se aplica a todas las criaturas antes de las acciones basadas en estado', () => {
   const first = creature('first', 'defender', 1, 1);
   const second = creature('second', 'defender', 1, 1);
@@ -254,6 +277,268 @@ test('un atacante conserva el estado de bloqueado aunque la bloqueadora abandone
   assert.equal(result.legal, true);
   assert.deepEqual(result.result.playerDamage, []);
   assert.deepEqual(result.result.blockedAttackerUids, [attacker.uid]);
+});
+
+test('solo contadores +1/+1 y -1/-1 modifican fuerza y resistencia', () => {
+  const permanent = creature('counters', 'attacker', 2, 3, {
+    counters: { '+1/+1': 2, '-1/-1': 1, poison: 8, loyalty: 4, shield: 3 },
+  });
+  assert.equal(CombatEngine.getPower(permanent), 3);
+  assert.equal(CombatEngine.getToughness(permanent), 4);
+});
+
+test('arrollar asigna daño letal antes de asignar el sobrante al defensor', () => {
+  const attacker = creature('trampler', 'attacker', 4, 4, {
+    attacking: true,
+    card: { keywords: ['Trample'] },
+  });
+  const blocker = creature('blocker', 'defender', 1, 2);
+  const damage = CombatEngine.defaultDamageAssignments({
+    attackers: [attacker],
+    blockers: [blocker],
+    blockerAssignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+    blockerOrder: { [attacker.uid]: [blocker.uid] },
+    defendingPlayerId: 'defender',
+  });
+  const { legal, result } = resolveCombat({
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage,
+  });
+  assert.equal(legal, true);
+  assert.deepEqual(damage, [
+    { attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 2 },
+    { attackerUid: attacker.uid, playerId: 'defender', amount: 2 },
+  ]);
+  assert.equal(result.playerDamage[0].amount, 2);
+});
+
+test('toque mortal y arrollar permiten asignar un punto letal antes del daño sobrante', () => {
+  const attacker = creature('deathtouch-trample', 'attacker', 3, 3, {
+    attacking: true,
+    card: { keywords: ['Deathtouch', 'Trample', 'Lifelink'] },
+  });
+  const blocker = creature('blocker', 'defender', 1, 4);
+  const assignments = [{ attackerUid: attacker.uid, blockerUid: blocker.uid }];
+  const damage = CombatEngine.defaultDamageAssignments({
+    attackers: [attacker],
+    blockers: [blocker],
+    blockerAssignments: assignments,
+    blockerOrder: { [attacker.uid]: [blocker.uid] },
+    defendingPlayerId: 'defender',
+  });
+  const result = resolveCombat({
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments,
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage,
+  });
+  assert.equal(result.legal, true);
+  assert.equal(result.result.playerDamage[0].amount, 2);
+  assert.deepEqual(result.result.lifeGain, [{ playerId: 'attacker', amount: 3 }]);
+});
+
+test('el daño ya marcado cuenta para asignar daño letal a una bloqueadora', () => {
+  const attacker = creature('trampler', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['Trample'] },
+  });
+  const blocker = creature('marked-blocker', 'defender', 1, 3, { damageMarked: 2 });
+  const damage = CombatEngine.defaultDamageAssignments({
+    attackers: [attacker],
+    blockers: [blocker],
+    blockerAssignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+    blockerOrder: { [attacker.uid]: [blocker.uid] },
+    defendingPlayerId: 'defender',
+  });
+  assert.deepEqual(damage, [
+    { attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 1 },
+    { attackerUid: attacker.uid, playerId: 'defender', amount: 1 },
+  ]);
+});
+
+test('arrollar asigna daño al jugador si la bloqueadora abandonó el campo', () => {
+  const attacker = creature('trampler', 'attacker', 3, 3, {
+    attacking: true,
+    card: { keywords: ['Trample'] },
+  });
+  const damage = CombatEngine.defaultDamageAssignments({
+    attackers: [attacker],
+    blockers: [],
+    blockerAssignments: [{ attackerUid: attacker.uid, blockerUid: 'departed' }],
+    blockerOrder: { [attacker.uid]: ['departed'] },
+    defendingPlayerId: 'defender',
+  });
+  const result = resolveCombat({
+    attackers: [attacker],
+    assignments: [{ attackerUid: attacker.uid, blockerUid: 'departed' }],
+    blocked: [attacker.uid],
+    damage,
+  });
+  assert.equal(result.legal, true);
+  assert.equal(result.result.playerDamage[0].amount, 3);
+});
+
+test('toque mortal asigna un punto letal y destruye salvo indestructible', () => {
+  const attacker = creature('deathtouch', 'attacker', 1, 1, {
+    attacking: true,
+    card: { keywords: ['Deathtouch'] },
+  });
+  const blocker = creature('large-blocker', 'defender', 4, 4);
+  const result = resolveCombat({
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage: [{ attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 1 }],
+  });
+  assert.equal(result.legal, true);
+  const defender = playerState([blocker]);
+  CombatEngine.applyDamage(defender, 'defender', result.result);
+  assert.deepEqual(defender.graveyard.map(({ uid }) => uid), [blocker.uid]);
+
+  const indestructible = creature('indestructible', 'defender', 4, 4, {
+    card: { keywords: ['Indestructible'] },
+  });
+  const indestructibleState = playerState([indestructible]);
+  CombatEngine.applyDamage(indestructibleState, 'defender', {
+    playerDamage: [],
+    creatureDamage: [{ controllerId: 'defender', creatureUid: indestructible.uid, amount: 4, deathtouch: true }],
+  });
+  assert.equal(indestructibleState.battlefield.length, 1);
+});
+
+test('indestructible no evita que una criatura con resistencia cero vaya al cementerio', () => {
+  const permanent = creature('zero-toughness', 'defender', 2, 1, {
+    minusOneCounters: 1,
+    card: { keywords: ['Indestructible'] },
+  });
+  const state = playerState([permanent]);
+  CombatEngine.applyDamage(state, 'defender', { playerDamage: [], creatureDamage: [] });
+  assert.deepEqual(state.graveyard.map(({ uid }) => uid), [permanent.uid]);
+});
+
+test('dañar primero y dañar dos veces usan pasos de daño separados', () => {
+  const firstStrike = creature('first-strike', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['First strike'] },
+  });
+  const doubleStrike = creature('double-strike', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['Double strike'] },
+  });
+  for (const attacker of [firstStrike, doubleStrike]) {
+    const first = resolveCombat({ attackers: [attacker], damageStep: 'first-strike' });
+    const regular = resolveCombat({ attackers: [attacker], damageStep: 'regular' });
+    assert.equal(first.result.playerDamage[0].amount, 2);
+    assert.equal(regular.result.playerDamage.length, attacker === firstStrike ? 0 : 1);
+  }
+  assert.equal(CombatEngine.dealsDamageInStep(firstStrike, 'regular'), false);
+  assert.equal(CombatEngine.dealsDamageInStep(doubleStrike, 'regular'), true);
+});
+
+test('vínculo vital gana vidas por daño a jugadores y criaturas', () => {
+  const attacker = creature('lifelink', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['Lifelink'] },
+  });
+  const unblocked = resolveCombat({ attackers: [attacker] });
+  assert.deepEqual(unblocked.result.lifeGain, [{ playerId: 'attacker', amount: 2 }]);
+  const attackerState = playerState([attacker]);
+  CombatEngine.applyDamage(attackerState, 'attacker', unblocked.result);
+  assert.equal(attackerState.life, 22);
+
+  const blocker = creature('blocker', 'defender', 1, 1);
+  const blocked = resolveCombat({
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid }],
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage: [{ attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 2 }],
+  });
+  assert.deepEqual(blocked.result.lifeGain, [{ playerId: 'attacker', amount: 2 }]);
+});
+
+test('dañar primero excluye de ese paso a la criatura sin dañar primero', () => {
+  const firstStrike = creature('first', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['First strike'] },
+  });
+  const blocker = creature('blocker', 'defender', 2, 2);
+  const result = resolveCombat({
+    attackers: [firstStrike],
+    blockers: [blocker],
+    assignments: [{ attackerUid: firstStrike.uid, blockerUid: blocker.uid }],
+    blocked: [firstStrike.uid],
+    order: { [firstStrike.uid]: [blocker.uid] },
+    damage: [{ attackerUid: firstStrike.uid, blockerUid: blocker.uid, amount: 2 }],
+    damageStep: 'first-strike',
+  });
+  assert.equal(result.legal, true);
+  assert.deepEqual(result.result.creatureDamage.map(({ creatureUid }) => creatureUid), [blocker.uid]);
+});
+
+test('las criaturas que abandonaron el campo ya no participan en el daño', () => {
+  const result = resolveCombat({
+    attackers: [],
+    blockers: [creature('blocker', 'defender', 2, 2)],
+    assignments: [{ attackerUid: 'departed-attacker', blockerUid: 'blocker' }],
+    blocked: ['departed-attacker'],
+    order: { 'departed-attacker': ['blocker'] },
+    damage: [],
+  });
+  assert.equal(result.legal, true);
+  assert.deepEqual(result.result.creatureDamage, []);
+  assert.deepEqual(result.result.playerDamage, []);
+});
+
+test('protección impide bloquear, ser objetivo y recibir daño de la cualidad protegida', () => {
+  const redAttacker = creature('red-attacker', 'attacker', 2, 2, {
+    attacking: true,
+    card: { colors: ['R'] },
+  });
+  const protectedBlocker = creature('protected-blocker', 'defender', 2, 2, {
+    card: {
+      keywords: ['Protection'],
+      oracle_text: 'Protection from red',
+    },
+  });
+  assert.equal(CombatEngine.validateBlockers({
+    defendingPlayerId: 'defender',
+    attackers: [redAttacker],
+    blockers: [protectedBlocker],
+    assignments: [{ attackerUid: redAttacker.uid, blockerUid: protectedBlocker.uid }],
+  }).legal, false);
+
+  const greenBlocker = creature('green-blocker', 'defender', 2, 2, {
+    card: { colors: ['G'] },
+  });
+  const protectedAttacker = creature('protected-attacker', 'attacker', 2, 2, {
+    attacking: true,
+    card: {
+      colors: ['R'],
+      keywords: ['Protection'],
+      oracle_text: 'Protection from green',
+    },
+  });
+  const result = resolveCombat({
+    attackers: [protectedAttacker],
+    blockers: [greenBlocker],
+    assignments: [{ attackerUid: protectedAttacker.uid, blockerUid: greenBlocker.uid }],
+    blocked: [protectedAttacker.uid],
+    order: { [protectedAttacker.uid]: [greenBlocker.uid] },
+    damage: [{ attackerUid: protectedAttacker.uid, blockerUid: greenBlocker.uid, amount: 2 }],
+  });
+  assert.equal(result.legal, true);
+  assert.deepEqual(result.result.creatureDamage.map(({ creatureUid }) => creatureUid), [greenBlocker.uid]);
+  assert.equal(CombatEngine.canBeTargetedBy(protectedAttacker, { colors: ['G'] }), false);
 });
 
 test('vigilancia deja enderezada a la atacante cuando se confirman atacantes', () => {
@@ -306,6 +591,64 @@ test('permite seleccionar y confirmar varios atacantes juntos', () => {
   assert.equal(tabletop.confirmAttackers(), true);
   assert.deepEqual(tabletop.state.combat.attackers, attackers.map(({ uid }) => uid));
   assert.equal(attackers.every(({ attacking }) => attacking), true);
+  assert.equal(tabletop.state.combat.stage, 'after-attackers');
+  assert.equal(tabletop.rulesEngine.state.priorityWindow.step, 'after-attackers');
+
+  tabletop.rulesEngine.passPriority('attacker');
+  const passed = tabletop.rulesEngine.passPriority('defender');
+  tabletop.applyEngineEvents(passed.events);
+  assert.equal(tabletop.state.combat.stage, 'blockers');
+});
+
+test('las ventanas de prioridad preceden al daño primero y al paso normal', () => {
+  const firstStrike = creature('first-striker', 'attacker', 3, 3, {
+    attacking: true,
+    card: { keywords: ['First strike', 'Trample'] },
+  });
+  const blocker = creature('blocker', 'defender', 2, 2, {
+    blocking: true,
+    card: { keywords: ['First strike'] },
+  });
+  const tabletop = Object.create(Tabletop.prototype);
+  tabletop.state = {
+    turnNumber: 1,
+    landPlayed: 0,
+    battlefield: [firstStrike],
+    combat: {
+      id: 'combat-phases',
+      attackerPlayerId: 'attacker',
+      defendingPlayerId: 'defender',
+      stage: 'after-blockers',
+      attackers: [firstStrike.uid],
+      blockerAssignments: [{ attackerUid: firstStrike.uid, blockerUid: blocker.uid }],
+      blockerOrder: { [firstStrike.uid]: [blocker.uid] },
+      damageAssignments: [],
+    },
+  };
+  tabletop.rulesEngine = new RulesEngine(['attacker', 'defender'], 'attacker');
+  tabletop.getPlayerId = () => 'attacker';
+  tabletop.getRemoteState = () => ({ battlefield: [blocker] });
+  tabletop.log = () => {};
+  tabletop.emitChange = () => {};
+  tabletop.showDamageAssignment = () => {};
+  tabletop.resolveCombat = () => { tabletop.resolvedEmptyStep = true; };
+
+  tabletop.openCombatPriorityWindow('after-blockers');
+  tabletop.rulesEngine.passPriority('attacker');
+  const firstPassed = tabletop.rulesEngine.passPriority('defender');
+  tabletop.applyEngineEvents(firstPassed.events);
+  assert.equal(tabletop.state.combat.stage, 'damage');
+  assert.equal(tabletop.state.combat.damageStep, 'first-strike');
+
+  tabletop.state.combat.stage = 'after-first-damage';
+  tabletop.state.combat.damageStep = 'first-strike';
+  tabletop.openCombatPriorityWindow('after-first-strike-damage');
+  tabletop.rulesEngine.passPriority('attacker');
+  const secondPassed = tabletop.rulesEngine.passPriority('defender');
+  tabletop.applyEngineEvents(secondPassed.events);
+  assert.equal(tabletop.state.combat.stage, 'damage');
+  assert.equal(tabletop.state.combat.damageStep, 'regular');
+  assert.equal(tabletop.resolvedEmptyStep, true);
 });
 
 test('el daño marcado se limpia en la limpieza, no al aplicar el daño', () => {
@@ -313,6 +656,7 @@ test('el daño marcado se limpia en la limpieza, no al aplicar el daño', () => 
     attacking: true,
     damageMarked: 2,
     wasBlocked: true,
+    deathtouchDamageMarked: true,
   });
   const tabletop = Object.create(Tabletop.prototype);
   tabletop.state = {
@@ -323,9 +667,11 @@ test('el daño marcado se limpia en la limpieza, no al aplicar el daño', () => 
     blockerDeclaration: { confirmed: true },
   };
   tabletop.log = () => {};
+  tabletop.checkStateBasedActions = () => {};
 
   tabletop.cleanupTurn();
   assert.equal(attacker.damageMarked, 0);
+  assert.equal(attacker.deathtouchDamageMarked, false);
   assert.equal(attacker.attacking, false);
   assert.equal(attacker.wasBlocked, false);
   assert.equal(tabletop.state.combat, null);
@@ -368,6 +714,7 @@ test('un resultado remoto aplica daño a la defensora una sola vez', () => {
   tabletop.observedCombats = new Map([['combat-1', {
     attackerPlayerId: 'attacker',
     defendingPlayerId: 'defender',
+    attackerUids: [blockedAttacker.uid, openAttacker.uid],
     attackers: [blockedAttacker, openAttacker],
   }]]);
   const logEntries = [];
@@ -398,6 +745,117 @@ test('un resultado remoto aplica daño a la defensora una sola vez', () => {
   tabletop.syncOpponentCombatState(opponent);
   assert.equal(tabletop.state.life, 18, logEntries.join('\n'));
   assert.deepEqual(tabletop.state.graveyard.map(({ uid }) => uid), [blocker.uid]);
+});
+
+test('sincroniza y aplica una sola vez ambos pasos de daño del combate', () => {
+  const attacker = creature('first-attacker', 'attacker', 2, 2, {
+    attacking: true,
+    card: { keywords: ['First strike'] },
+  });
+  const blocker = creature('first-blocker', 'defender', 2, 2, {
+    blocking: true,
+    blockingAttackerUid: attacker.uid,
+    card: { keywords: ['First strike'] },
+  });
+  const assignments = [{ attackerUid: attacker.uid, blockerUid: blocker.uid }];
+  const firstResult = {
+    ...resolveCombat({
+    attackers: [attacker],
+    blockers: [blocker],
+    assignments,
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage: [{ attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 2 }],
+    damageStep: 'first-strike',
+    }).result,
+    combatId: 'combat-steps',
+  };
+  const attackerState = playerState([attacker]);
+  CombatEngine.applyDamage(attackerState, 'attacker', firstResult);
+
+  const tabletop = Object.create(Tabletop.prototype);
+  tabletop.state = {
+    life: 20,
+    battlefield: [blocker],
+    graveyard: [],
+    blockerDeclaration: {
+      combatId: 'combat-steps',
+      defenderPlayerId: 'defender',
+      assignments,
+      confirmed: true,
+    },
+  };
+  tabletop.rulesEngine = new RulesEngine(['attacker', 'defender'], 'attacker');
+  tabletop.getPlayerId = () => 'defender';
+  tabletop.appliedCombatIds = new Set();
+  tabletop.observedCombats = new Map([['combat-steps', {
+    attackerPlayerId: 'attacker',
+    defendingPlayerId: 'defender',
+    attackerUids: [attacker.uid],
+    attackers: [attacker],
+  }]]);
+  tabletop.log = () => {};
+  tabletop.emitChange = () => {};
+  tabletop.renderCombatControls = () => {};
+  const baseCombat = {
+    id: 'combat-steps',
+    attackerPlayerId: 'attacker',
+    defendingPlayerId: 'defender',
+    attackers: [attacker.uid],
+    blockerAssignments: assignments,
+    blockedAttackerUids: [attacker.uid],
+    blockerOrder: { [attacker.uid]: [blocker.uid] },
+  };
+
+  tabletop.syncOpponentCombatState({
+    peerId: 'attacker',
+    battlefield: attackerState.battlefield,
+    combat: {
+      ...baseCombat,
+      stage: 'after-first-damage',
+      attackerSnapshot: [attacker],
+      damageAssignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 2 }],
+      result: firstResult,
+    },
+  });
+  tabletop.syncOpponentCombatState({
+    peerId: 'attacker',
+    battlefield: attackerState.battlefield,
+    combat: {
+      ...baseCombat,
+      stage: 'after-first-damage',
+      attackerSnapshot: [attacker],
+      damageAssignments: [{ attackerUid: attacker.uid, blockerUid: blocker.uid, amount: 2 }],
+      result: firstResult,
+    },
+  });
+  assert.deepEqual(tabletop.state.graveyard.map(({ uid }) => uid), [blocker.uid]);
+  assert.equal(tabletop.appliedCombatIds.size, 1);
+
+  const regularResult = {
+    ...resolveCombat({
+    attackers: [],
+    blockers: [],
+    assignments,
+    blocked: [attacker.uid],
+    order: { [attacker.uid]: [blocker.uid] },
+    damage: [],
+    }).result,
+    combatId: 'combat-steps',
+  };
+  tabletop.syncOpponentCombatState({
+    peerId: 'attacker',
+    battlefield: [],
+    combat: {
+      ...baseCombat,
+      stage: 'end',
+      attackerSnapshot: [],
+      damageAssignments: [],
+      result: regularResult,
+    },
+  });
+  assert.equal(tabletop.appliedCombatIds.size, 2);
+  assert.equal(tabletop.state.life, 20);
 });
 
 test('rechaza resultados remotos modificados después de confirmar el combate', () => {

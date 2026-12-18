@@ -13,6 +13,7 @@ test('preserves Oracle identity, layout, and per-face card metadata', () => {
         name: 'Front',
         mana_cost: '{1}{G}',
         type_line: 'Creature — Elf',
+        colors: ['G'],
         oracle_text: 'Haste',
         keywords: ['Haste'],
         power: '2',
@@ -35,6 +36,8 @@ test('preserves Oracle identity, layout, and per-face card metadata', () => {
   assert.equal(card.id, 'scryfall-card-id');
   assert.equal(card.oracle_id, 'oracle-card-id');
   assert.equal(card.layout, 'transform');
+  assert.deepEqual(card.colors, ['G']);
+  assert.deepEqual(card.card_faces.map(({ colors }) => colors), [['G'], []]);
   assert.deepEqual(card.card_faces.map(({ name, oracle_text }) => ({ name, oracle_text })), [
     { name: 'Front', oracle_text: 'Haste' },
     { name: 'Back', oracle_text: 'Flying' },

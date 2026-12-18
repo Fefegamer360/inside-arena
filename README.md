@@ -60,6 +60,8 @@ js/tabletop.js   Estado y controles de la mesa
 js/rules-engine.js Reglas serializables de turnos simplificados y acciones
 js/combat-engine.js Validación y resolución de daño de combate básico
 js/oracle-effects.js Reconocimiento exacto y auditoría individual de habilidades Oracle soportadas
+js/card-intelligence.js Esquema versionado y validador cerrado de interpretaciones
+server/card-intelligence-api.mjs API opcional para análisis aislado y caché validada
 data/card-compatibility.json Registro inicial; los datos Oracle/IDs reales siguen pendientes de Scryfall
 tests/           Pruebas del motor de reglas
 js/deckbuilder.js Constructor y persistencia de mazos
@@ -76,6 +78,26 @@ Los mazos se guardan en `localStorage` del navegador. Las búsquedas de cartas s
 La mesa usa un flujo deliberadamente simplificado, no las reglas completas de Magic: no hay fases generales ni disparadores. La pila admite `Counter target spell.` y `Target creature gets +N/+N until end of turn.`; `Evolving Wilds` pone su habilidad de búsqueda en la pila. Permanentes con texto Oracle desconocido y hechizos con efectos no compatibles se rechazan antes de pagarse; todavía no hay interfaz de resolución manual. El combate numérico soporta prisa, vigilancia, defensor, vuelo y alcance; otras habilidades de combate no se aplican. El registro de compatibilidad distingue pruebas de fixtures de auditorías con datos Scryfall, que siguen pendientes cuando no se pueden obtener esos datos.
 
 La sala mantiene PeerJS por decisión del usuario: sincroniza propuestas de estado desde los clientes; durante el combate, el atacante calcula el resultado y el defensor comprueba la declaración confirmada antes de aplicarlo. No es autoritativa ni resistente a clientes manipulados. Reintenta conexiones pendientes y restablece la señalización PeerJS, pero todavía no recupera el estado tras perder una sesión ni resuelve conflictos simultáneos. Hace falta un backend confiable para garantizar esas propiedades. La partida local no se restaura actualmente al recargar la página.
+
+## Card Intelligence Engine (experimental)
+
+El analizador está separado del motor de partida. `js/card-intelligence.js` define un AST versionado para habilidades, costes, objetivos, condiciones, decisiones, duración y secuencias; no evalúa código ni modifica el estado del juego. Una interpretación solo queda `VALIDATED` si coincide exactamente con una habilidad que `oracle-effects.js` ya reconoce y que el motor actual puede resolver. Las demás quedan `PARTIAL` o `UNSUPPORTED` y no se ejecuta ninguna parte de esa interpretación. La generación del modelo no es prueba de compatibilidad.
+
+La API opcional se ejecuta fuera de GitHub Pages:
+
+```bash
+CARD_AI_ENDPOINT="https://proveedor.example/v1/chat/completions" \
+CARD_AI_API_KEY="..." \
+CARD_AI_MODEL="modelo-configurado" \
+CARD_AI_ALLOWED_ORIGINS="https://fefegamer360.github.io,http://localhost:8080" \
+npm run serve:card-intelligence
+```
+
+`CARD_AI_API_KEY` permanece en el servidor; el endpoint recibe únicamente campos públicos de Scryfall, nunca estado de partida. La API limita el tamaño de entrada, el origen, las solicitudes por minuto y el tiempo de espera. Solo persiste respuestas `VALIDATED`; la caché local queda en `.cache/` y se invalida al cambiar el identificador, texto Oracle o versiones de esquema/intérprete. El adaptador incluido usa el formato de chat-completions compatible; se puede reemplazar por un adaptador de proveedor sin acoplarlo a `RulesEngine`.
+
+El límite de solicitudes es local al proceso y CORS no autentica clientes. Antes de exponer la API públicamente, colócala detrás de un gateway con límites de coste y tráfico; no la publiques directamente como endpoint anónimo.
+
+La app desplegada en GitHub Pages no ejecuta esta API automáticamente. Hace falta alojarla por separado y configurar un origen de API antes de integrar su cliente en la interfaz. No hay proveedor seleccionado ni credenciales configuradas: la comparación actual de precio, latencia, contexto y disponibilidad no pudo verificarse porque el entorno no resolvió DNS. El sistema todavía no amplía la ejecución de cartas, no tiene disparadores generales, ni cuenta con una batería de 20 cartas validadas con un modelo real. El estado multijugador sigue siendo entre clientes y no autoritativo; las interpretaciones no participan en la sincronización de partidas.
 
 ## Aplicaciones Android y Windows
 

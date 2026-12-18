@@ -6,6 +6,7 @@
   "description": "Inside Arena native build tooling",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",
+    "serve:card-intelligence": "node server/card-intelligence-api.mjs",
     "android:add": "cap add android",
     "android:sync": "cap sync android"
   },
