@@ -1863,21 +1863,20 @@ body {
   .tabletop-layout {
     position: relative;
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
-    gap: 0;
+    gap: 0.35rem;
     padding: 0.35rem 0.45rem 0.55rem;
   }
 
   .tabletop-sidebar {
     display: block;
-    position: absolute;
-    top: 14rem;
-    right: 0.65rem;
-    z-index: 20;
-    width: auto;
+    position: relative;
+    grid-row: 1;
+    z-index: 2;
+    width: 100%;
     overflow: visible;
   }
 
@@ -1888,20 +1887,20 @@ body {
   .mobile-game-controls-toggle {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: 0.5rem;
-    min-height: 38px;
-    padding: 0.45rem 0.7rem;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 12px;
+    width: max-content;
+    min-height: 34px;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 999px;
     color: var(--text);
-    background: linear-gradient(145deg, rgba(247, 250, 255, 0.12), rgba(27, 33, 44, 0.68));
-    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32), inset 0 1px rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(5px) saturate(150%) url(#liquid-glass-refraction);
-    -webkit-backdrop-filter: blur(5px) saturate(150%);
+    background: rgba(25, 31, 40, 0.92);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
     cursor: pointer;
     list-style: none;
     touch-action: manipulation;
+    font-size: 0.78rem;
   }
 
   .mobile-game-controls-toggle::-webkit-details-marker {
@@ -1919,19 +1918,17 @@ body {
   .mobile-game-controls-content {
     position: absolute;
     top: calc(100% + 0.4rem);
-    right: 0;
+    left: 0;
     display: grid;
     width: min(340px, calc(100vw - 1.3rem));
-    max-height: min(45dvh, 400px);
+    max-height: min(58dvh, 480px);
     gap: 0.45rem;
     overflow-y: auto;
     padding: 0.45rem;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 16px;
-    background: rgba(15, 20, 29, 0.9);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px rgba(255, 255, 255, 0.16);
-    backdrop-filter: blur(5px) saturate(155%) url(#liquid-glass-refraction);
-    -webkit-backdrop-filter: blur(5px) saturate(155%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    background: rgba(15, 20, 29, 0.97);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
   }
 
   .mobile-game-controls-content .panel-card {
@@ -1965,34 +1962,59 @@ body {
   }
 
   .play-area {
+    grid-row: 2;
     display: grid;
-    grid-template-rows: auto auto auto minmax(150px, 1fr) auto auto auto;
+    grid-template-rows: auto auto auto minmax(130px, 1fr) auto auto auto;
     min-height: 0;
     height: 100%;
-    gap: 0.35rem;
+    gap: 0.28rem;
   }
 
   .turn-controls {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.35rem 0.6rem;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    padding: 0.45rem 0.55rem;
+    border-radius: 12px;
   }
 
+  .turn-controls > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    min-width: 0;
+    font-size: 0.78rem;
+  }
+  .turn-controls > div:first-child .muted:first-child,
+  .turn-controls > div:first-child #turn-status,
   .turn-controls .turn-phase,
-  .turn-controls .turn-priority,
-  .turn-controls .turn-mana { grid-column: 1 / -1; justify-content: flex-start; }
-  .turn-controls .turn-mana { gap: 0.25rem; }
-  .turn-mana .mana-pool { gap: 0.18rem; }
+  .turn-controls .turn-mana { display: none; }
+  .turn-controls .turn-priority { grid-column: 1; justify-content: flex-start; min-width: 0; }
+  .turn-priority .priority-indicator { font-size: 0.7rem; }
   .opp-mana { display: none; }
 
   .turn-controls .turn-actions {
-    grid-column: 1 / -1;
-    justify-content: space-between;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
+    gap: 0.25rem;
   }
+  .turn-controls .turn-actions .btn-sm { min-height: 36px; padding: 0.35rem 0.6rem; }
 
-  .opponent-bar { min-width: 0; max-height: 190px; overflow-y: auto; padding: 0.35rem 0.5rem; }
-  .opponent-toolbar { gap: 0.3rem; }
-  .opponent-toolbar > .input-select { flex: 1 1 130px; max-width: none; }
-  .opp-info { gap: 0.25rem 0.5rem; }
+  .opponent-bar { min-width: 0; max-height: 112px; overflow-y: auto; padding: 0.3rem 0.45rem; border-radius: 11px; }
+  .opponent-bar:not(.has-opponents) {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .opponent-toolbar { gap: 0; }
+  .opponent-toolbar > label,
+  #opponent-empty { display: none; }
+  .opponent-toolbar > .input-select { flex: 1 1 100%; max-width: none; min-height: 34px; padding-block: 0.25rem; font-size: 0.75rem; }
+  .opp-info { gap: 0.2rem 0.45rem; font-size: 0.68rem; }
   .opponent-public-zones {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     max-height: 98px;
@@ -2003,12 +2025,13 @@ body {
   .opp-public-card img { width: 54px; }
   .opponent-public-zones { max-height: 72px; }
 
-  .local-field-label { min-height: 26px; gap: 0.35rem; font-size: 0.7rem; }
+  .local-field-label { min-height: 24px; gap: 0.3rem; font-size: 0.66rem; }
   .local-field-label > span:not(.muted) { padding: 0.13rem 0.38rem; }
-  .own-zones-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; }
-  .own-zones-strip .zone-pill { padding: 0.3rem 0.4rem; font-size: 0.68rem; }
-  .stack-zone { min-height: 44px; max-height: 68px; gap: 0.35rem; padding: 0.25rem 0.4rem; }
-  .stack-heading { flex-basis: 56px; font-size: 0.68rem; }
+  .own-zones-strip { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; }
+  .own-zones-strip::-webkit-scrollbar { display: none; }
+  .own-zones-strip .zone-pill { flex: 0 0 auto; padding: 0.28rem 0.4rem; font-size: 0.64rem; }
+  .stack-zone { min-height: 36px; max-height: 52px; gap: 0.3rem; padding: 0.2rem 0.35rem; }
+  .stack-heading { flex-basis: 48px; font-size: 0.64rem; }
   .stack-card { font-size: 0.62rem; }
   .stack-card img { width: 22px; }
 
@@ -2113,7 +2136,7 @@ body {
 
   .hand-content { overflow: hidden; }
   .hand-header { min-height: 21px; align-items: center; font-size: 0.72rem; }
-  .hand-header .hint { display: inline; }
+  .hand-header .hint { display: none; }
   .player-hand { gap: 0.35rem; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 8px; touch-action: pan-x; }
 
   .hand-card {
