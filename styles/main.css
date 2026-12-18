@@ -2145,7 +2145,6 @@ body {
 
 /* Preserve glass refraction while keeping backdrop blur nearly imperceptible. */
 .turn-order-indicator,
-.topbar,
 .nav-tabs,
 .panel-card,
 .btn,
@@ -2161,4 +2160,11 @@ body {
 .hand-container {
   backdrop-filter: blur(0.2px) saturate(150%) url(#liquid-glass-refraction) !important;
   -webkit-backdrop-filter: blur(0.2px) saturate(150%) !important;
+}
+
+@media (min-width: 769px) {
+  .topbar {
+    backdrop-filter: blur(0.2px) saturate(150%) url(#liquid-glass-refraction) !important;
+    -webkit-backdrop-filter: blur(0.2px) saturate(150%) !important;
+  }
 }
