@@ -1,6 +1,6 @@
 import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
 import { Tabletop } from './tabletop.js?v=combat-basic-1';
-import { Multiplayer } from './multiplayer.js?v=connection-race-1';
+import { Multiplayer } from './multiplayer.js?v=connection-lifecycle-2';
 import { Accounts } from './accounts.js?v=firebase-4';
 
 // Tab Navigation + Touch-slide selector on mobile dock

@@ -8,6 +8,10 @@ export class Multiplayer {
     this.peer = null;
     this.connections = new Map();
     this.outgoingConnections = new WeakSet();
+    this.openConnections = new WeakSet();
+    this.connectionTimeouts = new Map();
+    this.connectionTimeoutMs = 15000;
+    this.peerWasOpened = false;
     this.remoteStates = new Map();
     this.turnControl = null;
     this.pendingRoomId = new URLSearchParams(location.hash.slice(1)).get('room');
@@ -39,7 +43,13 @@ export class Multiplayer {
 
     this.peer.on('open', (id) => {
       this.myIdInput.value = id;
-      this.log(`Sala lista. Tu ID: ${id}`);
+      this.log(`${this.peerWasOpened ? 'Señalización restablecida' : 'Sala lista'}. Tu ID: ${id}`);
+      this.peerWasOpened = true;
+      if (!this.hasConnectedOpponent()) {
+        this.statusDot?.classList.remove('online');
+        this.statusDot?.classList.add('offline');
+        if (this.statusText) this.statusText.textContent = 'Offline';
+      }
       if (this.pendingRoomId && this.pendingRoomId !== id) {
         this.peerIdInput.value = this.pendingRoomId;
         this.connectToPeer(this.pendingRoomId);
@@ -47,9 +57,19 @@ export class Multiplayer {
       }
     });
 
+    this.peer.on('disconnected', () => {
+      if (this.statusText) {
+        this.statusText.textContent = this.hasConnectedOpponent()
+          ? 'Conectado; recuperando señalización'
+          : 'Reconectando…';
+      }
+      this.log('Se perdió la señalización PeerJS; intentando restablecerla.');
+      if (!this.peer.destroyed) this.peer.reconnect();
+    });
+
     this.peer.on('connection', (conn) => {
       this.setupConnection(conn);
-      this.log(`Oponente conectado: ${conn.peer}`);
+      this.log(`Conexión entrante de ${conn.peer}.`);
     });
 
     this.peer.on('error', (err) => {
@@ -85,9 +105,15 @@ export class Multiplayer {
       this.log('Ese es tu propio ID de sala. Compartilo con la otra persona.');
       return;
     }
-    if (this.connections.has(targetId)) return;
+    const existing = this.connections.get(targetId);
+    if (existing) {
+      const pending = this.connectionTimeouts.get(targetId)?.connection === existing;
+      if (existing.open || pending) return;
+      this.removeConnection(existing);
+    }
     const conn = this.peer.connect(targetId, { reliable: true });
     this.outgoingConnections.add(conn);
+    this.armConnectionTimeout(conn);
     this.setupConnection(conn);
     this.log(`Conectando a ${targetId}…`);
   }
@@ -116,33 +142,43 @@ export class Multiplayer {
   }
 
   setupConnection(conn) {
+    this.openConnections ||= new WeakSet();
+    this.connectionTimeouts ||= new Map();
     const existing = this.connections.get(conn.peer);
     if (existing && existing !== conn) {
       const preferOutgoing = this.peer?.id < conn.peer;
       const existingIsPreferred = this.outgoingConnections.has(existing) === preferOutgoing;
       const newIsPreferred = this.outgoingConnections.has(conn) === preferOutgoing;
       if (existingIsPreferred || !newIsPreferred) {
+        this.clearConnectionTimeout(conn.peer, conn);
         conn.close();
         return;
       }
+      this.clearConnectionTimeout(conn.peer, existing);
       this.connections.set(conn.peer, conn);
       existing.close();
     } else {
       this.connections.set(conn.peer, conn);
     }
+    this.armConnectionTimeout(conn);
 
-    conn.on('open', () => {
+    const handleOpen = () => {
       if (this.connections.get(conn.peer) !== conn) return;
-      this.statusDot.classList.remove('offline');
-      this.statusDot.classList.add('online');
-      this.statusText.textContent = 'Conectado';
-      document.getElementById('opponent-bar').classList.remove('hidden');
+      if (this.openConnections.has(conn)) return;
+      this.openConnections.add(conn);
+      this.clearConnectionTimeout(conn.peer, conn);
+      this.statusDot?.classList.remove('offline');
+      this.statusDot?.classList.add('online');
+      if (this.statusText) this.statusText.textContent = 'Conectado';
+      globalThis.document?.getElementById('opponent-bar')?.classList.remove('hidden');
       this.log('¡Conexión establecida!');
       if (this.getLocalState) {
         this.sendState(this.getLocalState(), conn);
         conn.send({ type: 'state-request' });
       }
-    });
+    };
+    conn.on('open', handleOpen);
+    if (conn.open) handleOpen();
 
     conn.on('data', (payload) => {
       if (this.connections.get(conn.peer) !== conn) return;
@@ -163,20 +199,51 @@ export class Multiplayer {
     });
 
     conn.on('close', () => {
-      if (this.connections.get(conn.peer) !== conn) return;
-      this.connections.delete(conn.peer);
-      const hasConnections = [...this.connections.values()].some((connection) => connection.open);
-      this.statusDot.classList.toggle('online', hasConnections);
-      this.statusDot.classList.toggle('offline', !hasConnections);
-      this.statusText.textContent = hasConnections ? 'Conectado' : 'Offline';
-      this.onOpponentDisconnected?.(conn.peer);
-      this.remoteStates.delete(conn.peer);
-      this.turnControl = null;
-      this.onTurnControl?.(null);
-      this.log('Oponente desconectado.');
+      if (this.removeConnection(conn)) this.log('Oponente desconectado.');
     });
 
-    conn.on('error', (error) => this.log(`Error de conexión: ${error.message}`));
+    conn.on('error', (error) => {
+      this.log(`Error de conexión: ${error.message}`);
+      if (this.connections.get(conn.peer) === conn && !conn.open) {
+        this.removeConnection(conn);
+        conn.close();
+      }
+    });
+  }
+
+  armConnectionTimeout(conn) {
+    if (conn.open || this.connectionTimeouts.get(conn.peer)?.connection === conn) return;
+    const timer = setTimeout(() => {
+      if (this.connections.get(conn.peer) !== conn || conn.open) return;
+      this.removeConnection(conn);
+      conn.close();
+      this.log(`La conexión con ${conn.peer} no respondió. Puedes volver a intentarlo.`);
+    }, this.connectionTimeoutMs);
+    this.connectionTimeouts.set(conn.peer, { connection: conn, timer });
+  }
+
+  clearConnectionTimeout(peerId, conn) {
+    const pending = this.connectionTimeouts?.get(peerId);
+    if (pending?.connection !== conn) return;
+    clearTimeout(pending.timer);
+    this.connectionTimeouts.delete(peerId);
+  }
+
+  removeConnection(conn) {
+    if (this.connections.get(conn.peer) !== conn) return false;
+    this.connections.delete(conn.peer);
+    this.clearConnectionTimeout(conn.peer, conn);
+    const hasConnections = [...this.connections.values()].some((connection) => connection.open);
+    this.statusDot?.classList.toggle('online', hasConnections);
+    this.statusDot?.classList.toggle('offline', !hasConnections);
+    if (this.statusText) this.statusText.textContent = hasConnections ? 'Conectado' : 'Offline';
+    if (this.openConnections?.has(conn)) this.onOpponentDisconnected?.(conn.peer);
+    this.remoteStates.delete(conn.peer);
+    if (!hasConnections && this.turnControl) {
+      this.turnControl = null;
+      this.onTurnControl?.(null);
+    }
+    return true;
   }
 
   sendState(state, targetConnection = null) {
