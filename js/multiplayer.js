@@ -7,6 +7,7 @@ export class Multiplayer {
     this.getLocalState = getLocalState;
     this.peer = null;
     this.connections = new Map();
+    this.outgoingConnections = new WeakSet();
     this.remoteStates = new Map();
     this.turnControl = null;
     this.pendingRoomId = new URLSearchParams(location.hash.slice(1)).get('room');
@@ -86,6 +87,7 @@ export class Multiplayer {
     }
     if (this.connections.has(targetId)) return;
     const conn = this.peer.connect(targetId, { reliable: true });
+    this.outgoingConnections.add(conn);
     this.setupConnection(conn);
     this.log(`Conectando a ${targetId}…`);
   }
@@ -116,12 +118,21 @@ export class Multiplayer {
   setupConnection(conn) {
     const existing = this.connections.get(conn.peer);
     if (existing && existing !== conn) {
-      conn.close();
-      return;
+      const preferOutgoing = this.peer?.id < conn.peer;
+      const existingIsPreferred = this.outgoingConnections.has(existing) === preferOutgoing;
+      const newIsPreferred = this.outgoingConnections.has(conn) === preferOutgoing;
+      if (existingIsPreferred || !newIsPreferred) {
+        conn.close();
+        return;
+      }
+      this.connections.set(conn.peer, conn);
+      existing.close();
+    } else {
+      this.connections.set(conn.peer, conn);
     }
-    this.connections.set(conn.peer, conn);
 
     conn.on('open', () => {
+      if (this.connections.get(conn.peer) !== conn) return;
       this.statusDot.classList.remove('offline');
       this.statusDot.classList.add('online');
       this.statusText.textContent = 'Conectado';
@@ -134,6 +145,7 @@ export class Multiplayer {
     });
 
     conn.on('data', (payload) => {
+      if (this.connections.get(conn.peer) !== conn) return;
       if (payload?.type === 'turn-control') {
         this.setTurnControl(payload.data);
         return;
@@ -151,7 +163,8 @@ export class Multiplayer {
     });
 
     conn.on('close', () => {
-      if (this.connections.get(conn.peer) === conn) this.connections.delete(conn.peer);
+      if (this.connections.get(conn.peer) !== conn) return;
+      this.connections.delete(conn.peer);
       const hasConnections = [...this.connections.values()].some((connection) => connection.open);
       this.statusDot.classList.toggle('online', hasConnections);
       this.statusDot.classList.toggle('offline', !hasConnections);
