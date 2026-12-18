@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261217-11" />
+  <link rel="stylesheet" href="styles/main.css?v=20261217-14" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <!-- Tesseract.js for Camera Card OCR -->
@@ -46,9 +46,14 @@
                 <div class="life-widget">
                   <button class="btn-icon" id="life-minus-5">-5</button>
                   <button class="btn-icon" id="life-minus-1">-1</button>
-                  <span id="player-life" class="life-total">40</span>
+                  <span id="player-life" class="life-total">20</span>
                   <button class="btn-icon" id="life-plus-1">+1</button>
                   <button class="btn-icon" id="life-plus-5">+5</button>
+                </div>
+                <div class="starting-life-row">
+                  <label for="starting-life-input">Vidas iniciales</label>
+                  <input id="starting-life-input" class="input-text" type="number" min="1" max="999" step="1" value="20" />
+                  <button id="btn-set-starting-life" class="btn-sm" type="button">Aplicar</button>
                 </div>
                 <div class="mini-counters">
                   <div class="mini-counter">
@@ -94,14 +99,7 @@
                   <button id="btn-create-token" class="btn">✨ Crear Token</button>
                 </div>
                 <p id="opening-hand-status" class="muted" aria-live="polite">Reparte tu mano inicial de siete cartas.</p>
-              </div>
-
-              <div class="panel-card zones-summary">
-                <h3>Zonas</h3>
-                <div class="zone-pill" id="zone-library-btn">📚 Mazo: <strong id="count-library">0</strong></div>
-                <div class="zone-pill" id="zone-graveyard-btn">🪦 Cementerio: <strong id="count-graveyard">0</strong></div>
-                <div class="zone-pill" id="zone-exile-btn">🌀 Exilio: <strong id="count-exile">0</strong></div>
-                <div class="zone-pill" id="zone-command-btn">👑 Comandante: <strong id="count-command">0</strong></div>
+                <button id="btn-resume-bottoming" class="btn-sm" type="button" hidden>Volver a elegir cartas</button>
               </div>
             </div>
           </details>
@@ -113,10 +111,14 @@
             <div>
               <span class="muted">Turno</span>
               <strong id="turn-number">1</strong>
+              <span id="turn-status" class="muted">Preparando partida</span>
             </div>
-            <div>
-              <span class="muted">Fase</span>
-              <strong id="phase-name">Primera fase principal</strong>
+            <div class="turn-phase">
+              <span class="muted">Fase / paso</span>
+              <strong><span id="phase-name">Fase inicial</span> · <span id="step-name">Mantenimiento</span></strong>
+            </div>
+            <div class="turn-priority">
+              <span id="priority-status" class="priority-indicator">Esperando jugadores</span>
             </div>
             <div class="turn-mana">
               <span class="muted">Maná</span>
@@ -162,10 +164,11 @@
               </div>
             </div>
             <div class="turn-actions">
-              <button id="btn-next-phase" class="btn-sm primary">Siguiente fase</button>
+              <button id="btn-resolve-required" class="btn-sm" type="button" hidden>Confirmar resolución manual</button>
               <button id="btn-end-turn" class="btn-sm">Terminar turno</button>
             </div>
           </div>
+          <div id="turn-order-indicator" class="turn-order-indicator hidden" role="status" aria-live="polite"></div>
           <!-- Opponent public information -->
           <div id="opponent-bar" class="opponent-bar">
             <div class="opponent-toolbar">
@@ -178,18 +181,20 @@
             <div id="opponent-details" class="opponent-details hidden">
               <div class="opp-info">
                 <strong id="opp-name">Oponente</strong>
-                <span>❤️ <strong id="opp-life">40</strong></span>
+                <span>❤️ <strong id="opp-life">20</strong></span>
                 <span>Mano: <strong id="opp-hand-count">0</strong> cartas</span>
                 <span>📚 Mazo: <strong id="opp-lib-count">0</strong></span>
                 <span>☠️ Veneno: <strong id="opp-poison-count">0</strong></span>
-                <span>Turno <strong id="opp-turn">1</strong> · <strong id="opp-phase">—</strong></span>
+                <span>Turno <strong id="opp-turn">1</strong></span>
+                <span>Fase: <strong id="opp-phase">—</strong></span>
+                <span id="opp-priority">Esperando prioridad</span>
+                <span>⚡ <strong id="opp-energy-count">0</strong></span>
+                <span>🛡️ <strong id="opp-tax-count">0</strong></span>
               </div>
               <div id="opp-mana" class="opp-mana" aria-label="Reserva de maná del oponente"></div>
+              <div class="opponent-board-label">Campo del oponente (<span id="opp-battlefield-count">0</span>)</div>
+              <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
               <div class="opponent-public-zones">
-                <details class="opponent-zone" open>
-                  <summary>Campo de batalla (<span id="opp-battlefield-count">0</span>)</summary>
-                  <div id="opp-battlefield-preview" class="opp-battlefield-preview"></div>
-                </details>
                 <details class="opponent-zone">
                   <summary>Cementerio (<span id="opp-graveyard-count">0</span>)</summary>
                   <div id="opp-graveyard-preview" class="opp-public-cards"></div>
@@ -206,10 +211,28 @@
             </div>
           </div>
 
+          <div class="local-field-label">
+            <strong>Tu campo</strong>
+            <span>❤️ <strong id="player-life-glance">20</strong></span>
+            <span>☠️ <strong id="player-poison-glance">0</strong></span>
+            <span>⚡ <strong id="player-energy-glance">0</strong></span>
+            <span>🛡️ <strong id="player-tax-glance">0</strong></span>
+            <span id="local-battlefield-count" class="muted">0 permanentes</span>
+          </div>
           <!-- Battlefield -->
           <div id="battlefield" class="battlefield" title="Arrastrá cartas aquí. Doble clic para girar/enderezar. Clic derecho para opciones.">
             <div class="battlefield-watermark">CAMPO DE BATALLA</div>
           </div>
+          <div class="own-zones-strip" aria-label="Zonas propias">
+            <div class="zone-pill" id="zone-library-btn">📚 Mazo: <strong id="count-library">0</strong></div>
+            <div class="zone-pill" id="zone-graveyard-btn">🪦 Cementerio: <strong id="count-graveyard">0</strong></div>
+            <div class="zone-pill" id="zone-exile-btn">🌀 Exilio: <strong id="count-exile">0</strong></div>
+            <div class="zone-pill" id="zone-command-btn">👑 Comandante: <strong id="count-command">0</strong></div>
+          </div>
+          <section id="stack-zone" class="stack-zone" aria-live="polite">
+            <div class="stack-heading"><strong>La pila</strong><span id="stack-count" class="muted">Vacía</span></div>
+            <div id="stack-cards" class="stack-cards"></div>
+          </section>
 
           <!-- Hand -->
           <div class="hand-container">
@@ -222,7 +245,8 @@
             <div class="hand-content">
               <div class="hand-header">
                 <span>Tu Mano (<span id="count-hand">0</span>)</span>
-                <span class="hint">Tocá para jugar · arrastrá al campo</span>
+                <span class="hint">Selecciona · mantén pulsada para ampliar</span>
+                <button id="btn-play-selected" class="btn-xs" type="button" disabled hidden>Jugar seleccionada</button>
               </div>
               <div id="player-hand" class="player-hand"></div>
             </div>
@@ -507,6 +531,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261217-18"></script>
+  <script type="module" src="js/app.js?v=20261217-21"></script>
 </body>
 </html>

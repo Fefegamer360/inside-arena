@@ -1,10 +1,14 @@
 export class Multiplayer {
-  constructor({ onOpponentState, onOpponentDisconnected, getLocalState }) {
+  constructor({ onOpponentState, onOpponentDisconnected, onTurnControl, onTurnOrder, getLocalState }) {
     this.onOpponentState = onOpponentState;
     this.onOpponentDisconnected = onOpponentDisconnected;
+    this.onTurnControl = onTurnControl;
+    this.onTurnOrder = onTurnOrder;
     this.getLocalState = getLocalState;
     this.peer = null;
     this.connections = new Map();
+    this.remoteStates = new Map();
+    this.turnControl = null;
     this.pendingRoomId = new URLSearchParams(location.hash.slice(1)).get('room');
 
     this.myIdInput = document.getElementById('mp-my-id');
@@ -130,12 +134,19 @@ export class Multiplayer {
     });
 
     conn.on('data', (payload) => {
+      if (payload?.type === 'turn-control') {
+        this.setTurnControl(payload.data);
+        return;
+      }
       if (payload?.type === 'state-request' && this.getLocalState) {
         this.sendState(this.getLocalState(), conn);
+        this.tryStartGame();
         return;
       }
       if (payload?.type === 'state' && this.onOpponentState) {
+        this.remoteStates.set(conn.peer, payload.data);
         this.onOpponentState({ ...payload.data, peerId: conn.peer });
+        this.tryStartGame();
       }
     });
 
@@ -146,6 +157,9 @@ export class Multiplayer {
       this.statusDot.classList.toggle('offline', !hasConnections);
       this.statusText.textContent = hasConnections ? 'Conectado' : 'Offline';
       this.onOpponentDisconnected?.(conn.peer);
+      this.remoteStates.delete(conn.peer);
+      this.turnControl = null;
+      this.onTurnControl?.(null);
       this.log('Oponente desconectado.');
     });
 
@@ -156,6 +170,7 @@ export class Multiplayer {
     const payload = {
       type: 'state',
       data: {
+        playerId: this.peer?.id,
         name: this.nameInput.value.trim() || 'Oponente',
         ...state,
       },
@@ -169,6 +184,79 @@ export class Multiplayer {
         conn.send(payload);
       } catch (error) {
         this.log(`No se pudo enviar el estado público a ${conn.peer}: ${error.message}`);
+      }
+    }
+    this.tryStartGame();
+  }
+
+  tryStartGame() {
+    if (this.turnControl || !this.peer?.id) return;
+    if (!this.getLocalState?.()?.gameStarted) return;
+    const participants = [
+      this.peer.id,
+      ...[...this.connections.values()].filter((connection) => connection.open).map((connection) => connection.peer),
+    ];
+    if (participants.length < 2) return;
+    const remotePlayers = participants.filter((playerId) => playerId !== this.peer.id);
+    if (remotePlayers.some((playerId) => !this.remoteStates.get(playerId)?.gameStarted)) return;
+    if (this.peer.id !== [...participants].sort()[0]) return;
+
+    const turnOrder = [...participants];
+    for (let index = turnOrder.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [turnOrder[index], turnOrder[swapIndex]] = [turnOrder[swapIndex], turnOrder[index]];
+    }
+    const control = {
+      turnOrder,
+      activePlayerId: turnOrder[0],
+      turnNumber: 1,
+    };
+    this.setTurnControl(control);
+    this.broadcastTurnControl();
+  }
+
+  canTakeTurn() {
+    const connected = [...this.connections.values()].some((connection) => connection.open);
+    if (!connected) return true;
+    return this.turnControl?.activePlayerId === this.peer?.id;
+  }
+
+  hasConnectedOpponent() {
+    return [...this.connections.values()].some((connection) => connection.open);
+  }
+
+  advanceTurn() {
+    if (!this.turnControl || this.turnControl.activePlayerId !== this.peer?.id) {
+      this.log('Espera a que sea tu turno para terminarlo.');
+      return false;
+    }
+    const currentIndex = this.turnControl.turnOrder.indexOf(this.turnControl.activePlayerId);
+    const nextIndex = (currentIndex + 1) % this.turnControl.turnOrder.length;
+    this.setTurnControl({
+      ...this.turnControl,
+      activePlayerId: this.turnControl.turnOrder[nextIndex],
+      turnNumber: this.turnControl.turnNumber + 1,
+    });
+    this.broadcastTurnControl();
+    return true;
+  }
+
+  setTurnControl(control) {
+    if (!control || !Array.isArray(control.turnOrder) || !control.activePlayerId) return;
+    if (this.turnControl && control.turnNumber <= this.turnControl.turnNumber) return;
+    this.turnControl = control;
+    this.onTurnControl?.(control);
+    if (control.turnNumber === 1) this.onTurnOrder?.(control.turnOrder);
+  }
+
+  broadcastTurnControl() {
+    const payload = { type: 'turn-control', data: this.turnControl };
+    for (const connection of this.connections.values()) {
+      if (!connection.open) continue;
+      try {
+        connection.send(payload);
+      } catch (error) {
+        this.log(`No se pudo sincronizar el turno con ${connection.peer}: ${error.message}`);
       }
     }
   }

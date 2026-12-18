@@ -5,10 +5,10 @@
 ## Funciones
 
 - **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía, reserva de maná y Commander Tax; arrastrar cartas al campo, robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
-- **Reglas activas en la mesa:** preparación de mano inicial con Mulligan (baraja la mano y roba una carta menos por intento), turnos y fases, una tierra por turno, producción automática de maná al girar tierras básicas, pago de costes de maná, un robo por paso de robar (sin robo en el primer turno del jugador inicial y sin avanzar del paso sin resolverlo), fin de turno durante limpieza, limpieza de mano a siete, enfermedad de invocación, prisa, defensor, vigilancia, atacantes/bloqueadoras y acciones básicas basadas en estado.
+- **Reglas activas en la mesa:** motor central con fases y pasos de turno, prioridad rotativa, pila LIFO, robo/enderezado/limpieza automáticos, Mulligan de Londres, restricción de velocidad para lanzar cartas, tierra por turno y cálculo de maná usando los colores que informa Scryfall. El combate detiene el avance para que se confirme su resolución manual.
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall y nombres impresos en español, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt` con listas en español o inglés.
 - **Scanner:** OCR en inglés y español con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall que combinan varias lecturas y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
-- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; nunca se envían las cartas de mano/biblioteca ni se revela la identidad de permanentes boca abajo.
+- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del estado público, fases, prioridad y pila. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; las manos/bibliotecas siguen siendo privadas y no se revela la identidad de permanentes boca abajo.
 - **Cuentas y amigos (Firebase):** registro e inicio de sesión con verificación de correo, código fijo de seis letras, solicitudes de amistad, estado online y partidas invitadas sin compartir el ID manualmente.
 - **Reglas:** guía introductoria y glosario de habilidades.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
@@ -58,6 +58,8 @@ index.html       Interfaz y pestañas
 styles/main.css  Estilos de escritorio y móvil
 js/app.js        Inicialización y navegación
 js/tabletop.js   Estado y controles de la mesa
+js/rules-engine.js Reglas serializables de turnos, prioridad y pila
+tests/           Pruebas del motor de reglas
 js/deckbuilder.js Constructor y persistencia de mazos
 js/scryfall.js   Búsqueda y normalización de cartas
 js/scanner.js    Cámara, OCR local y coincidencia de nombres
@@ -71,7 +73,9 @@ Los mazos se guardan en `localStorage` del navegador. Las búsquedas y sugerenci
 
 ## Limitaciones actuales
 
-Inside Arena es una herramienta casual de mesa y no aplica automáticamente las reglas completas de Magic. La sala P2P sincroniza una vista pública básica, pero todavía no implementa gestión completa de turnos, validación de estado, reconexión ni resolución de conflictos. La partida local no se restaura actualmente al recargar la página.
+La automatización aún es parcial: la pila mueve hechizos a sus zonas al resolverse, pero no interpreta efectos, objetivos, habilidades estáticas/disparadas/activadas ni acciones basadas en estado completas. El daño y las asignaciones de combate se confirman manualmente; primer golpe, arrollar, toque mortal, indestructible, vínculo vital y prevención no se resuelven automáticamente. El pago automático de maná elige una combinación válida determinista y todavía no pregunta por todas las decisiones estratégicas posibles.
+
+La sala mantiene PeerJS por decisión del usuario: sincroniza propuestas de estado desde los clientes y no es autoritativa ni resistente a clientes manipulados. Tampoco implementa reconexión con recuperación de estado ni resolución de conflictos simultáneos. Hace falta un backend confiable para garantizar esas propiedades. La partida local no se restaura actualmente al recargar la página.
 
 ## Empaquetado nativo
 

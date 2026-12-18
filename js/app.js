@@ -1,7 +1,7 @@
-import { DeckBuilder } from './deckbuilder.js?v=20261217-4';
-import { Tabletop } from './tabletop.js?v=20261217-7';
-import { CardScanner } from './scanner.js';
-import { Multiplayer } from './multiplayer.js?v=state-handshake-1';
+import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
+import { Tabletop } from './tabletop.js?v=rules-engine-1';
+import { CardScanner } from './scanner.js?v=rules-engine-1';
+import { Multiplayer } from './multiplayer.js?v=single-turn-1';
 import { RulesViewer } from './rules.js';
 import { Accounts } from './accounts.js?v=firebase-4';
 
@@ -83,7 +83,7 @@ function renderOpponentCards(containerId, cards, isBattlefield = false) {
     const faceDown = isBattlefield && item.flipped;
     const cardEl = document.createElement('button');
     cardEl.type = 'button';
-    cardEl.className = `opp-public-card${faceDown ? ' face-down' : ''}${item.tapped ? ' tapped' : ''}`;
+    cardEl.className = `opp-public-card${faceDown ? ' face-down' : ''}${item.tapped ? ' tapped' : ''}${item.attacking ? ' attacking' : ''}${item.blocking ? ' blocking' : ''}`;
     cardEl.setAttribute('aria-label', faceDown ? 'Carta boca abajo' : card.name || 'Carta');
     if (faceDown) {
       cardEl.textContent = 'Carta boca abajo';
@@ -137,13 +137,20 @@ function renderSelectedOpponent() {
   const opponent = opponentStates.get(selectedOpponentId);
   if (!opponent) return;
   document.getElementById('opp-name').textContent = opponent.name || 'Oponente';
-  document.getElementById('opp-life').textContent = opponent.life ?? 40;
+  document.getElementById('opp-life').textContent = opponent.life ?? 20;
   document.getElementById('opp-hand-count').textContent = opponent.handCount ?? 0;
   document.getElementById('opp-lib-count').textContent = opponent.libraryCount ?? 0;
   document.getElementById('opp-poison-count').textContent = opponent.counters?.poison ?? 0;
+  document.getElementById('opp-energy-count').textContent = opponent.counters?.energy ?? 0;
+  document.getElementById('opp-tax-count').textContent = opponent.counters?.tax ?? 0;
   document.getElementById('opp-turn').textContent = opponent.turnNumber ?? 1;
-  document.getElementById('opp-phase').textContent = opponent.phaseName || '—';
-
+  document.getElementById('opp-phase').textContent =
+    [opponent.phaseName, opponent.stepName].filter(Boolean).join(' · ') || '—';
+  document.getElementById('opp-priority').textContent = !opponent.priorityPlayerId
+    ? 'Esperando prioridad'
+    : opponent.priorityPlayerId === opponent.peerId
+      ? 'El oponente tiene prioridad'
+      : 'Tienes prioridad';
   const mana = opponent.manaPool || {};
   document.getElementById('opp-mana').textContent = ['W', 'U', 'B', 'R', 'G', 'C']
     .map((color) => `${color} ${mana[color] ?? 0}`)
@@ -169,6 +176,10 @@ document.getElementById('opponent-select').addEventListener('change', (event) =>
 
 const tabletop = new Tabletop({
   onInspectCard: inspectCard,
+  canAct: () => !multiplayer || multiplayer.canTakeTurn(),
+  getPlayerId: () => multiplayer?.peer?.id || '',
+  getTurnOrder: () => multiplayer?.turnControl?.turnOrder || [],
+  hasConnectedOpponent: () => multiplayer?.hasConnectedOpponent() || false,
   onStateChange: (publicState) => {
     multiplayer?.sendState(publicState);
   },
@@ -178,12 +189,15 @@ multiplayer = new Multiplayer({
   getLocalState: () => tabletop.getPublicState(),
   onOpponentState: (opp) => {
     opponentStates.set(opp.peerId, opp);
+    tabletop.syncPublicRuleState(opp.rulesState);
     renderSelectedOpponent();
   },
   onOpponentDisconnected: (peerId) => {
     opponentStates.delete(peerId);
     renderSelectedOpponent();
   },
+  onTurnControl: (control) => tabletop.syncTurnControl(control),
+  onTurnOrder: (turnOrder) => tabletop.showTurnOrder(turnOrder, multiplayer.peer.id),
 });
 
 const accounts = new Accounts({
@@ -229,7 +243,7 @@ new CardScanner({
     alert(`"${card.name}" agregada al mazo actual.`);
   },
   onPlayToTable: (card) => {
-    tabletop.addCardToBattlefield(card);
+    tabletop.addScannedCardToHand(card);
     document.querySelector('[data-tab="tabletop"]').click();
   },
 });

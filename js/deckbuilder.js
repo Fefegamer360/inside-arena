@@ -1,4 +1,4 @@
-import { searchScryfall, searchCardsByPrintedName, fetchCardByName, fetchCardByPrintedName } from './scryfall.js';
+import { searchScryfall, searchCardsByPrintedName, fetchCardByName, fetchCardByPrintedName } from './scryfall.js?v=rules-engine-1';
 
 const STORAGE_KEY = 'inside_arena_decks_v1';
 

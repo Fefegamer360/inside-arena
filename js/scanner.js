@@ -1,4 +1,4 @@
-import { fetchCardByName, suggestCardNames } from './scryfall.js';
+import { fetchCardByName, suggestCardNames } from './scryfall.js?v=rules-engine-1';
 
 export class CardScanner {
   constructor({ onAddToDeck, onPlayToTable }) {
