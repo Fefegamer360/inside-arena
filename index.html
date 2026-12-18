@@ -11,6 +11,10 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 </head>
 <body>
+  <script>
+    document.body.classList.toggle('performance-mode', localStorage.getItem('insideArena.performanceMode') === 'enabled');
+    document.body.classList.toggle('reduced-motion', localStorage.getItem('insideArena.reducedMotion') === 'enabled');
+  </script>
   <header class="topbar">
     <div class="brand">
       <span class="brand-logo">⚔️</span>
@@ -24,7 +28,7 @@
       <button class="tab-btn" data-tab="deckbuilder" role="tab" aria-label="Deck Builder" title="Deck Builder"><span class="tab-icon" aria-hidden="true">📚</span><span class="tab-label">Deck Builder</span></button>
       <button class="tab-btn" data-tab="scanner" role="tab" aria-label="Scanner Cámara" title="Scanner Cámara"><span class="tab-icon" aria-hidden="true">📷</span><span class="tab-label">Scanner Cámara</span></button>
       <button class="tab-btn" data-tab="multiplayer" role="tab" aria-label="Sala Online" title="Sala Online"><span class="tab-icon" aria-hidden="true">🌐</span><span class="tab-label">Sala Online</span></button>
-      <button class="tab-btn" data-tab="rules" role="tab" aria-label="Reglas" title="Reglas"><span class="tab-icon" aria-hidden="true">📖</span><span class="tab-label">Reglas</span></button>
+      <button class="tab-btn" data-tab="settings" role="tab" aria-label="Ajustes" title="Ajustes"><span class="tab-icon" aria-hidden="true">⚙️</span><span class="tab-label">Ajustes</span></button>
     </nav>
 
     <div class="topbar-status">
@@ -420,15 +424,30 @@
         </div>
       </div>
     </section>
-    <!-- ==================== TAB 5: REGLAS ==================== -->
-    <section id="tab-rules" class="tab-panel">
-      <div class="rules-layout">
-        <div class="panel-card rules-nav">
-          <h3>Guía de Inicio Rápido</h3>
-          <input type="text" id="rules-search" class="input-text" placeholder="Buscar regla o habilidad (ej: volar, pila, mulligan)..." />
-          <div class="rules-sections" id="rules-sections"></div>
-        </div>
-        <div class="panel-card rules-content" id="rules-content"></div>
+    <!-- ==================== TAB 5: AJUSTES ==================== -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="settings-layout">
+        <header class="panel-card settings-intro">
+          <h2>Ajustes</h2>
+          <p>Personaliza el aspecto y el rendimiento de Inside Arena. Tus preferencias se guardan en este dispositivo.</p>
+        </header>
+        <section class="panel-card settings-group" aria-labelledby="settings-performance-title">
+          <h3 id="settings-performance-title">Rendimiento y apariencia</h3>
+          <label class="settings-row" for="setting-performance-mode">
+            <span class="settings-copy">
+              <strong>Modo rendimiento</strong>
+              <span class="muted">Desactiva el vidrio líquido, la refracción y sombras decorativas para reducir el trabajo gráfico.</span>
+            </span>
+            <input id="setting-performance-mode" class="settings-switch" type="checkbox" />
+          </label>
+          <label class="settings-row" for="setting-reduced-motion">
+            <span class="settings-copy">
+              <strong>Reducir animaciones</strong>
+              <span class="muted">Acorta las transiciones y animaciones de la interfaz.</span>
+            </span>
+            <input id="setting-reduced-motion" class="settings-switch" type="checkbox" />
+          </label>
+        </section>
       </div>
     </section>
   </main>
@@ -468,6 +487,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261218-25"></script>
+  <script type="module" src="js/app.js?v=20261218-26"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 - **Scanner:** OCR en inglés y español con Tesseract.js, recortes/contrastes alternativos, sugerencias de Scryfall que combinan varias lecturas y búsqueda manual. Opcionalmente, IA local TrOCR Small/Base con pesos cuantizados disponibles (Q4/Q8/FP16/FP32 según el modelo) ejecutada en un Web Worker.
 - **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del turno y estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; las manos/bibliotecas siguen siendo privadas y no se revela la identidad de permanentes boca abajo.
 - **Cuentas y amigos (Firebase):** registro e inicio de sesión con verificación de correo, código fijo de seis letras, solicitudes de amistad, estado online y partidas invitadas sin compartir el ID manualmente.
-- **Reglas:** guía introductoria y glosario de habilidades.
+- **Ajustes:** modo rendimiento para desactivar vidrio líquido y sombras decorativas, además de reducción de animaciones. Las preferencias se guardan en el dispositivo.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
 
 ## Requisitos
@@ -64,7 +64,6 @@ js/deckbuilder.js Constructor y persistencia de mazos
 js/scryfall.js   Búsqueda y normalización de cartas
 js/scanner.js    Cámara, OCR local y coincidencia de nombres
 js/multiplayer.js  Conexión PeerJS/WebRTC
-js/rules.js      Guía y glosario
 ```
 
 ## Persistencia y privacidad

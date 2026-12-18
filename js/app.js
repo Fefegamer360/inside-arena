@@ -2,12 +2,27 @@ import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
 import { Tabletop } from './tabletop.js?v=rules-engine-1';
 import { CardScanner } from './scanner.js?v=rules-engine-1';
 import { Multiplayer } from './multiplayer.js?v=single-turn-1';
-import { RulesViewer } from './rules.js';
 import { Accounts } from './accounts.js?v=firebase-4';
 
 // Tab Navigation + Touch-slide selector on mobile dock
 const navTabs = document.querySelector('.nav-tabs');
 const dockActiveIndicator = navTabs.querySelector('.dock-active-indicator');
+const performanceModeToggle = document.getElementById('setting-performance-mode');
+const reducedMotionToggle = document.getElementById('setting-reduced-motion');
+const PERFORMANCE_MODE_KEY = 'insideArena.performanceMode';
+const REDUCED_MOTION_KEY = 'insideArena.reducedMotion';
+performanceModeToggle.checked = localStorage.getItem(PERFORMANCE_MODE_KEY) === 'enabled';
+reducedMotionToggle.checked = localStorage.getItem(REDUCED_MOTION_KEY) === 'enabled';
+document.body.classList.toggle('performance-mode', performanceModeToggle.checked);
+document.body.classList.toggle('reduced-motion', reducedMotionToggle.checked);
+performanceModeToggle.addEventListener('change', () => {
+  document.body.classList.toggle('performance-mode', performanceModeToggle.checked);
+  localStorage.setItem(PERFORMANCE_MODE_KEY, performanceModeToggle.checked ? 'enabled' : 'disabled');
+});
+reducedMotionToggle.addEventListener('change', () => {
+  document.body.classList.toggle('reduced-motion', reducedMotionToggle.checked);
+  localStorage.setItem(REDUCED_MOTION_KEY, reducedMotionToggle.checked ? 'enabled' : 'disabled');
+});
 const mobileGameControls = document.querySelector('.mobile-game-controls');
 const mobileGameControlsMedia = window.matchMedia('(max-width: 768px)');
 function syncDockActiveIndicator() {
@@ -304,8 +319,6 @@ document.getElementById('btn-open-online').addEventListener('click', () => {
   document.querySelector('[data-tab="multiplayer"]').click();
 });
 
-// Initialize Rules Viewer
-new RulesViewer();
 new CardScanner({
   onAddToDeck: (card) => {
     deckBuilder.addCardToDeck(card, 1);
