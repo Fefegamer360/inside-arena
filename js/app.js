@@ -36,8 +36,11 @@ window.addEventListener('resize', () => requestAnimationFrame(syncDockActiveIndi
 
 function activateTab(btn) {
   if (!btn || !btn.classList.contains('tab-btn')) return;
-  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+  if (btn.classList.contains('active')) return;
+  const currentButton = navTabs.querySelector('.tab-btn.active');
+  const currentPanel = document.querySelector('.tab-panel.active');
+  currentButton?.classList.remove('active');
+  currentPanel?.classList.remove('active');
   btn.classList.add('active');
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
   syncDockActiveIndicator();
@@ -52,6 +55,13 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 let dockGesture = null;
 let suppressSwipeClick = false;
 let suppressSwipeClickTimer;
+let dockMoveFrame = 0;
+let pendingDockPosition = null;
+
+function updateDockSelection(x, y) {
+  const button = document.elementFromPoint(x, y)?.closest('.tab-btn');
+  if (button && navTabs.contains(button) && !button.classList.contains('active')) activateTab(button);
+}
 
 navTabs.addEventListener('pointerdown', (event) => {
   if (!mobileGameControlsMedia.matches || event.pointerType === 'mouse' || event.button !== 0) return;
@@ -70,12 +80,23 @@ navTabs.addEventListener('pointermove', (event) => {
   }
   if (!dockGesture.dragging) return;
   event.preventDefault();
-  const button = document.elementFromPoint(event.clientX, event.clientY)?.closest('.tab-btn');
-  if (button && navTabs.contains(button)) activateTab(button);
+  pendingDockPosition = { x: event.clientX, y: event.clientY };
+  if (dockMoveFrame) return;
+  dockMoveFrame = requestAnimationFrame(() => {
+    dockMoveFrame = 0;
+    if (!dockGesture?.dragging || !pendingDockPosition) return;
+    const position = pendingDockPosition;
+    pendingDockPosition = null;
+    updateDockSelection(position.x, position.y);
+  });
 });
 
 const finishDockGesture = (event) => {
   if (!dockGesture || dockGesture.pointerId !== event.pointerId) return;
+  if (dockGesture.dragging) updateDockSelection(event.clientX, event.clientY);
+  if (dockMoveFrame) cancelAnimationFrame(dockMoveFrame);
+  dockMoveFrame = 0;
+  pendingDockPosition = null;
   dockGesture = null;
 };
 navTabs.addEventListener('pointerup', finishDockGesture);
