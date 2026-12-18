@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "dataSource": "Scryfall Oracle data is required; live requests failed because api.scryfall.com DNS was unavailable.",
+  "cards": [
+    {
+      "name": "Forest",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["basic land mana production: PASS"]
+    },
+    {
+      "name": "Grizzly Bears",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["vanilla creature resolution: PASS"]
+    },
+    {
+      "name": "Serra Angel",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["flying/reach blocking; vigilance attack: PASS"]
+    },
+    {
+      "name": "Llanowar Elves",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["tap-for-green; summoning sickness: PASS"]
+    },
+    {
+      "name": "Evolving Wilds",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["ability stack; sacrifice; basic search enters tapped: PASS"]
+    },
+    {
+      "name": "Giant Growth",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["target selection; temporary +3/+3 through cleanup: PASS"]
+    },
+    {
+      "name": "Counterspell",
+      "scryfallId": null,
+      "oracleId": null,
+      "status": "PENDING_ORACLE_DATA",
+      "abilities": null,
+      "cardLevelTests": "NOT_RUN",
+      "fixtureTests": ["targeting a spell; priority and LIFO resolution: PASS"]
+    }
+  ]
+}

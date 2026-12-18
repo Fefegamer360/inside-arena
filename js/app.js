@@ -1,5 +1,5 @@
 import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
-import { Tabletop } from './tabletop.js?v=rules-engine-2';
+import { Tabletop } from './tabletop.js?v=combat-basic-1';
 import { Multiplayer } from './multiplayer.js?v=connection-race-1';
 import { Accounts } from './accounts.js?v=firebase-4';
 
@@ -262,6 +262,7 @@ const tabletop = new Tabletop({
   canAct: () => !multiplayer || multiplayer.canTakeTurn(),
   getPlayerId: () => multiplayer?.peer?.id || '',
   getTurnOrder: () => multiplayer?.turnControl?.turnOrder || [],
+  getOpponentStates: () => [...opponentStates.values()],
   hasConnectedOpponent: () => multiplayer?.hasConnectedOpponent() || false,
   onStateChange: (publicState) => {
     multiplayer?.sendState(publicState);
@@ -273,6 +274,7 @@ multiplayer = new Multiplayer({
   onOpponentState: (opp) => {
     opponentStates.set(opp.peerId, opp);
     tabletop.syncPublicRuleState(opp.rulesState);
+    tabletop.syncOpponentCombatState(opp);
     renderSelectedOpponent();
   },
   onOpponentDisconnected: (peerId) => {

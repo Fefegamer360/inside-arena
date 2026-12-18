@@ -91,6 +91,8 @@ export function normalizeCard(raw) {
 
   return {
     id: raw.id,
+    oracle_id: raw.oracle_id || null,
+    layout: raw.layout || 'normal',
     name: raw.name,
     printed_name: raw.printed_name || face.printed_name || null,
     lang: raw.lang || null,
@@ -102,6 +104,18 @@ export function normalizeCard(raw) {
     oracle_text: raw.oracle_text || face.oracle_text || '',
     power: raw.power || face.power || null,
     toughness: raw.toughness || face.toughness || null,
+    card_faces: Array.isArray(raw.card_faces)
+      ? raw.card_faces.map((cardFace) => ({
+        name: cardFace.name || '',
+        mana_cost: cardFace.mana_cost || '',
+        type_line: cardFace.type_line || '',
+        oracle_text: cardFace.oracle_text || '',
+        keywords: cardFace.keywords || [],
+        power: cardFace.power || null,
+        toughness: cardFace.toughness || null,
+        image: cardFace.image_uris?.normal || null,
+      }))
+      : null,
     image,
     backImage,
   };

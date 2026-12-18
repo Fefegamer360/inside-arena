@@ -5,9 +5,10 @@
 ## Funciones
 
 - **Mesa visual:** mano, biblioteca, campo de batalla y zonas de cementerio, exilio y comandante; control de vidas, veneno, energía y Commander Tax; arrastrar cartas al campo, robar, mezclar, crear fichas, girar cartas y agregar contadores +1/+1.
-- **Reglas simplificadas:** no hay fases ni reserva visible de maná; cada turno tiene un único botón para terminarlo. Las tierras se juegan primero o, si se juega una tierra después de otro hechizo, el turno queda cerrado. Los costes se pagan automáticamente girando tierras enderezadas según `produced_mana`; el robo y enderezado del próximo turno son automáticos.
+- **Reglas simplificadas:** no hay fases ni reserva visible de maná; cada turno tiene un único botón para terminarlo. Los costes se pagan girando fuentes compatibles (incluidas habilidades de maná `{T}: Add {G}`) y el robo/enderezado del próximo turno son automáticos.
+- **Pila inicial:** prioridad para el jugador correspondiente, pases consecutivos y resolución LIFO; soporta permanentes con habilidades reconocidas, `Counter target spell.`, modificaciones exactas de criatura hasta fin de turno y la búsqueda de tierra de `Evolving Wilds`.
 - **Deck Builder:** búsqueda de cartas con sintaxis de Scryfall y nombres impresos en español, filtros rápidos, cantidad elegible antes de añadir y controles `+`/`−` en la lista, mazos guardados e importación/exportación `.txt` con listas en español o inglés.
-- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del turno y estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; las manos/bibliotecas siguen siendo privadas y no se revela la identidad de permanentes boca abajo.
+- **Sala Online:** conexión PeerJS/WebRTC entre navegadores, invitaciones por enlace con conexión automática y sincronización del turno, la pila y el estado público. Se pueden seleccionar oponentes conectados y consultar sus permanentes, cementerio, exilio y comandantes; las cartas de mano no se envían en el estado público y no se revela la identidad de permanentes boca abajo.
 - **Cuentas y amigos (Firebase):** registro e inicio de sesión con verificación de correo, código fijo de seis letras, solicitudes de amistad, estado online y partidas invitadas sin compartir el ID manualmente.
 - **Ajustes:** modo rendimiento para desactivar vidrio líquido y sombras decorativas, además de reducción de animaciones. Las preferencias se guardan en el dispositivo.
 - **Interfaz adaptable:** diseño oscuro, navegación móvil y dock inferior con efecto de vidrio.
@@ -57,6 +58,9 @@ styles/main.css  Estilos de escritorio y móvil
 js/app.js        Inicialización y navegación
 js/tabletop.js   Estado y controles de la mesa
 js/rules-engine.js Reglas serializables de turnos simplificados y acciones
+js/combat-engine.js Validación y resolución de daño de combate básico
+js/oracle-effects.js Reconocimiento exacto y auditoría individual de habilidades Oracle soportadas
+data/card-compatibility.json Registro inicial; los datos Oracle/IDs reales siguen pendientes de Scryfall
 tests/           Pruebas del motor de reglas
 js/deckbuilder.js Constructor y persistencia de mazos
 js/scryfall.js   Búsqueda y normalización de cartas
@@ -69,9 +73,9 @@ Los mazos se guardan en `localStorage` del navegador. Las búsquedas de cartas s
 
 ## Limitaciones actuales
 
-La mesa usa un flujo deliberadamente simplificado, no las reglas completas de Magic: no hay fases, respuestas/instantáneos fuera del turno, pila interactiva ni resolución automática de efectos de Oracle o daño de combate. El pago automático selecciona fuentes de tierras enderezadas y no pregunta cuando existen varias combinaciones.
+La mesa usa un flujo deliberadamente simplificado, no las reglas completas de Magic: no hay fases generales ni disparadores. La pila admite `Counter target spell.` y `Target creature gets +N/+N until end of turn.`; `Evolving Wilds` pone su habilidad de búsqueda en la pila. Permanentes con texto Oracle desconocido y hechizos con efectos no compatibles se rechazan antes de pagarse; todavía no hay interfaz de resolución manual. El combate numérico soporta prisa, vigilancia, defensor, vuelo y alcance; otras habilidades de combate no se aplican. El registro de compatibilidad distingue pruebas de fixtures de auditorías con datos Scryfall, que siguen pendientes cuando no se pueden obtener esos datos.
 
-La sala mantiene PeerJS por decisión del usuario: sincroniza propuestas de estado desde los clientes y no es autoritativa ni resistente a clientes manipulados. Tampoco implementa reconexión con recuperación de estado ni resolución de conflictos simultáneos. Hace falta un backend confiable para garantizar esas propiedades. La partida local no se restaura actualmente al recargar la página.
+La sala mantiene PeerJS por decisión del usuario: sincroniza propuestas de estado desde los clientes; durante el combate, el atacante calcula el resultado y el defensor comprueba la declaración confirmada antes de aplicarlo. No es autoritativa ni resistente a clientes manipulados. Tampoco implementa reconexión con recuperación de estado ni resolución de conflictos simultáneos. Hace falta un backend confiable para garantizar esas propiedades. La partida local no se restaura actualmente al recargar la página.
 
 ## Aplicaciones Android y Windows
 

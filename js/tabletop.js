@@ -1,4 +1,64 @@
 import { RulesEngine } from './rules-engine.js';
+import { CombatEngine } from './combat-engine.js';
+import {
+  getSupportedActivatedAbilities,
+  getSupportedSpellEffect,
+} from './oracle-effects.js';
+
+function canonicalAssignments(assignments = []) {
+  if (!Array.isArray(assignments) ||
+    assignments.some((entry) => !entry || typeof entry.attackerUid !== 'string' ||
+      typeof entry.blockerUid !== 'string')) return null;
+  return JSON.stringify(assignments
+    .map(({ attackerUid, blockerUid }) => `${attackerUid}\u0000${blockerUid}`)
+    .sort());
+}
+
+function containsOnly(source, allowed) {
+  return Array.isArray(source) && source.every((value) =>
+    typeof value === 'string' && allowed.has(value));
+}
+
+function canonicalCombatResult(result) {
+  if (!result || !Array.isArray(result.playerDamage) ||
+    !Array.isArray(result.creatureDamage) || !Array.isArray(result.blockedAttackerUids) ||
+    result.playerDamage.some((damage) => !damage || typeof damage.playerId !== 'string' ||
+      !Number.isInteger(damage.amount) || damage.amount < 0) ||
+    result.creatureDamage.some((damage) => !damage || typeof damage.controllerId !== 'string' ||
+      typeof damage.creatureUid !== 'string' || !Number.isInteger(damage.amount) || damage.amount < 0) ||
+    result.blockedAttackerUids.some((uid) => typeof uid !== 'string')) return null;
+  return JSON.stringify({
+    combatId: result.combatId,
+    attackerPlayerId: result.attackerPlayerId,
+    defendingPlayerId: result.defendingPlayerId,
+    playerDamage: [...result.playerDamage].map(({ playerId, amount }) => `${playerId}\u0000${amount}`).sort(),
+    creatureDamage: [...result.creatureDamage]
+      .map(({ controllerId, creatureUid, amount }) => `${controllerId}\u0000${creatureUid}\u0000${amount}`)
+      .sort(),
+    blockedAttackerUids: [...result.blockedAttackerUids].sort(),
+  });
+}
+
+function combatPermanentSignature(permanent) {
+  const card = permanent.card || {};
+  return JSON.stringify([
+    permanent.uid,
+    permanent.ownerId || permanent.controllerId || '',
+    permanent.tapped,
+    permanent.attacking,
+    permanent.attackSelected,
+    permanent.enteredThisTurn,
+    permanent.counters || 0,
+    permanent.damageMarked || 0,
+    card.id || '',
+    card.name || '',
+    card.power ?? null,
+    card.toughness ?? null,
+    card.keywords || [],
+    card.oracle_text || '',
+    permanent.temporaryModifiers || [],
+  ]);
+}
 
 export class Tabletop {
   constructor({
@@ -7,6 +67,7 @@ export class Tabletop {
     canAct = () => true,
     getPlayerId = () => '',
     getTurnOrder = () => [],
+    getOpponentStates = () => [],
     hasConnectedOpponent = () => false,
   }) {
     this.onStateChange = onStateChange;
@@ -14,6 +75,7 @@ export class Tabletop {
     this.externalCanAct = canAct;
     this.getPlayerId = getPlayerId;
     this.getTurnOrder = getTurnOrder;
+    this.getOpponentStates = getOpponentStates;
     this.hasConnectedOpponent = hasConnectedOpponent;
     this.rulesEngine = null;
     this.canAct = () => this.rulesEngine
@@ -23,6 +85,9 @@ export class Tabletop {
     this.turnOrderNoticeTimer = null;
     this.selectedHandUid = null;
     this.selectedBattlefieldUid = null;
+    this.appliedCombatIds = new Set();
+    this.observedCombats = new Map();
+    this.pendingSpellPositions = new Map();
 
     this.state = {
       life: 20,
@@ -31,6 +96,8 @@ export class Tabletop {
       library: [],
       hand: [],
       battlefield: [], // { uid, card, x, y, tapped, flipped, counters }
+      combat: null,
+      blockerDeclaration: null,
       graveyard: [],
       exile: [],
       command: [],
@@ -52,11 +119,16 @@ export class Tabletop {
   }
 
   log(msg) {
-    const logEl = document.getElementById('game-log');
-    const entry = document.createElement('div');
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    entry.textContent = `[${time}] ${msg}`;
-    logEl.prepend(entry);
+    for (const logEl of [
+      document.getElementById('game-log'),
+      document.getElementById('mobile-game-log'),
+    ]) {
+      if (!logEl) continue;
+      const entry = document.createElement('div');
+      entry.textContent = `[${time}] ${msg}`;
+      logEl.prepend(entry);
+    }
   }
 
   emitChange() {
@@ -82,6 +154,8 @@ export class Tabletop {
           }
           : permanent.card,
       })),
+      combat: this.state.combat,
+      blockerDeclaration: this.state.blockerDeclaration,
       graveyard: publicZone(this.state.graveyard),
       exile: publicZone(this.state.exile),
       command: publicZone(this.state.command),
@@ -108,14 +182,19 @@ export class Tabletop {
   applyEngineEvents(events = []) {
     const localPlayerId = this.getPlayerId() || 'local';
     for (const event of events) {
-      if (event.playerId && event.playerId !== localPlayerId) continue;
+      if (event.playerId && event.playerId !== localPlayerId && event.type !== 'cleanup') continue;
       if (event.type === 'untap') {
         this.state.landPlayed = 0;
         this.state.turnStartedDraw = false;
+        this.state.combat = null;
+        this.state.blockerDeclaration = null;
         this.state.battlefield.forEach((card) => {
           card.tapped = false;
           card.attacking = false;
+          card.attackSelected = false;
           card.blocking = false;
+          card.blockingAttackerUid = null;
+          card.wasBlocked = false;
           card.enteredThisTurn = false;
           card.damageMarked = 0;
         });
@@ -126,20 +205,194 @@ export class Tabletop {
         this.state.turnStartedDraw = true;
         this.log('El jugador inicial no roba en su primer turno.');
       } else if (event.type === 'cleanup') {
-        this.cleanupTurn();
+        this.cleanupTurn(event.playerId === localPlayerId);
+      } else if (event.type === 'spell-countered') {
+        this.moveResolvedSpellToGraveyard(event.spell, 'fue contrarrestado');
+      } else if (event.type === 'ability-resolved') {
+        this.resolveSearchBasicLand(event.card);
+      } else if (event.type === 'spell-effect') {
+        const permanent = this.state.battlefield.find((item) =>
+          item.uid === event.targetCreatureUid && CombatEngine.isCreature(item));
+        if (permanent) {
+          permanent.temporaryModifiers ||= [];
+          permanent.temporaryModifiers.push({
+            power: event.effect.power,
+            toughness: event.effect.toughness,
+            duration: event.effect.duration,
+          });
+          this.log(`${permanent.card.name} recibe +${event.effect.power}/+${event.effect.toughness} hasta el final del turno.`);
+          this.checkStateBasedActions();
+        } else {
+          this.log('El objetivo de un hechizo ya no era legal al resolverse.');
+        }
+      } else if (event.type === 'spell-resolved') {
+        const spell = event.spell;
+        const position = this.pendingSpellPositions?.get(spell.cardUid);
+        this.pendingSpellPositions?.delete(spell.cardUid);
+        if (spell.effect.kind === 'resolve-permanent') {
+          this.createBattlefieldPermanent(spell.card, position?.x, position?.y, spell.cardUid);
+          this.checkStateBasedActions();
+          this.log(`${spell.card.name} se resolvió y entró al campo de batalla.`);
+        } else {
+          this.moveResolvedSpellToGraveyard(spell, 'se resolvió');
+        }
       }
     }
     this.syncDisplayedRuleState();
   }
 
+  moveResolvedSpellToGraveyard(spell, message) {
+    this.pendingSpellPositions?.delete(spell.cardUid);
+    this.state.graveyard.push({ uid: spell.cardUid, card: spell.card });
+    this.log(`${spell.card.name} ${message} y fue al cementerio.`);
+  }
+
+  activatePermanentAbility(permanent) {
+    const ability = getSupportedActivatedAbilities(permanent.card)
+      .find((entry) => entry.kind === 'search-basic-land');
+    if (!ability) {
+      this.log('Esta carta no tiene una habilidad activada compatible.');
+      return;
+    }
+    if (permanent.tapped || !this.state.battlefield.includes(permanent)) {
+      this.log('No puedes activar la habilidad: la fuente no está enderezada en el campo.');
+      return;
+    }
+    const playerId = this.getPlayerId() || 'local';
+    if ((permanent.ownerId || permanent.controllerId || playerId) !== playerId) {
+      this.log('Solo quien controla la fuente puede activar su habilidad.');
+      return;
+    }
+    if (!this.rulesEngine) {
+      this.log('Esperando a que se establezca el orden de turnos.');
+      return;
+    }
+    const actionId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    const result = this.rulesEngine.activateAbility(
+      playerId,
+      permanent.card,
+      permanent.uid,
+      actionId,
+      ability.kind,
+    );
+    if (!result.legal) {
+      this.log(result.reason);
+      this.emitChange();
+      return;
+    }
+    const index = this.state.battlefield.indexOf(permanent);
+    this.state.battlefield.splice(index, 1);
+    this.state.graveyard.push({ uid: permanent.uid, card: permanent.card });
+    this.log(`Activaste ${permanent.card.name}; se sacrificó como coste y la habilidad quedó en la pila.`);
+    this.emitChange();
+  }
+
   syncPublicRuleState(snapshot) {
     if (!snapshot) return;
     const localPlayerId = this.getPlayerId() || 'local';
-    if (!snapshot.playerIds?.includes(localPlayerId)) return;
+    if (!Array.isArray(snapshot.playerIds) || !snapshot.playerIds.includes(localPlayerId) ||
+      !Number.isInteger(snapshot.state?.revision)) {
+      this.log('Se rechazó un estado de reglas remoto incompleto.');
+      return;
+    }
     if (this.rulesEngine && snapshot.state.revision <= this.rulesEngine.state.revision) return;
-    this.rulesEngine = RulesEngine.fromSnapshot(snapshot);
+    try {
+      this.rulesEngine = RulesEngine.fromSnapshot(snapshot);
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof RangeError)) throw error;
+      this.log(`Se rechazó un estado de reglas remoto: ${error.message}`);
+      return;
+    }
     this.applyEngineEvents(snapshot.events);
     this.emitChange();
+  }
+
+  syncOpponentCombatState(opponent) {
+    const combat = opponent?.combat;
+    const result = combat?.result;
+    const localPlayerId = this.getPlayerId() || 'local';
+    const activePlayerId = this.rulesEngine?.state.activePlayerId;
+    if (combat?.stage === 'blockers' && Array.isArray(combat.attackers) &&
+      Array.isArray(opponent.battlefield) && opponent.peerId === activePlayerId &&
+      combat.defendingPlayerId === localPlayerId && !this.observedCombats.has(combat.id)) {
+      const declared = new Set(combat.attackers || []);
+      this.observedCombats.set(combat.id, {
+        attackerPlayerId: opponent.peerId,
+        defendingPlayerId: localPlayerId,
+        attackers: (opponent.battlefield || []).filter((permanent) =>
+          permanent && declared.has(permanent.uid) && permanent.attacking)
+          .map((permanent) => structuredClone(permanent)),
+      });
+    }
+    if (result &&
+      !this.appliedCombatIds.has(result.combatId) &&
+      opponent.peerId === result.attackerPlayerId &&
+      result.defendingPlayerId === localPlayerId &&
+      result.attackerPlayerId === activePlayerId &&
+      combat.id === result.combatId &&
+      combat.stage === 'complete' &&
+      this.state.blockerDeclaration?.confirmed &&
+      this.state.blockerDeclaration.combatId === combat.id &&
+      canonicalAssignments(combat.blockerAssignments) !== null &&
+      canonicalAssignments(combat.blockerAssignments) ===
+        canonicalAssignments(this.state.blockerDeclaration.assignments)) {
+      if (!Array.isArray(combat.attackers) ||
+        !Array.isArray(combat.attackerSnapshot) ||
+        !Array.isArray(combat.blockedAttackerUids) ||
+        combat.attackerSnapshot.some((permanent) =>
+          !permanent || typeof permanent.uid !== 'string')) {
+        this.log('Se rechazó un resultado con estado de combate incompleto.');
+        return;
+      }
+      const declaredAttackers = new Set(combat.attackers || []);
+      const snapshotAttackers = (combat.attackerSnapshot || [])
+        .filter((permanent) => permanent.attacking)
+        .map((permanent) => permanent.uid);
+      const observedCombat = this.observedCombats.get(combat.id);
+      const observedAttackers = new Map((observedCombat?.attackers || []).map((permanent) =>
+        [permanent.uid, permanent]));
+      const observedAttackerUids = [...observedAttackers.keys()].sort();
+      const declaredAttackerUids = [...declaredAttackers].sort();
+      const assignedBlocked = [...new Set((combat.blockerAssignments || [])
+        .map((entry) => entry.attackerUid))].sort();
+      const declaredBlocked = [...(combat.blockedAttackerUids || [])].sort();
+      if (!observedCombat ||
+        observedCombat.attackerPlayerId !== result.attackerPlayerId ||
+        observedCombat.defendingPlayerId !== localPlayerId ||
+        !containsOnly(combat.attackers, declaredAttackers) ||
+        declaredAttackers.size !== combat.attackers.length ||
+        JSON.stringify(declaredAttackerUids) !== JSON.stringify(observedAttackerUids) ||
+        !containsOnly(snapshotAttackers, declaredAttackers) ||
+        new Set(snapshotAttackers).size !== snapshotAttackers.length ||
+        JSON.stringify([...snapshotAttackers].sort()) !== JSON.stringify(declaredAttackerUids) ||
+        combat.attackerSnapshot.some((permanent) =>
+          !observedAttackers.has(permanent.uid) ||
+          combatPermanentSignature(observedAttackers.get(permanent.uid)) !== combatPermanentSignature(permanent)) ||
+        new Set(combat.blockedAttackerUids).size !== combat.blockedAttackerUids.length ||
+        JSON.stringify(assignedBlocked) !== JSON.stringify(declaredBlocked)) {
+        this.log('Se rechazó un resultado con una lista de atacantes inconsistente.');
+        return;
+      }
+      const expected = CombatEngine.resolveDamage({
+        combatId: combat.id,
+        attackerPlayerId: combat.attackerPlayerId,
+        defendingPlayerId: combat.defendingPlayerId,
+        attackers: combat.attackerSnapshot || [],
+        blockers: this.state.battlefield,
+        blockerAssignments: this.state.blockerDeclaration.assignments,
+        blockedAttackerUids: combat.blockedAttackerUids,
+        blockerOrder: combat.blockerOrder,
+        damageAssignments: combat.damageAssignments,
+      });
+      if (expected.legal && canonicalCombatResult(expected.result) !== null &&
+        canonicalCombatResult(expected.result) === canonicalCombatResult(result)) {
+        this.applyCombatResult(result);
+      } else {
+        this.log('Se rechazó un resultado de combate que no coincide con la declaración confirmada.');
+      }
+      return;
+    }
+    this.renderCombatControls();
   }
 
   showTurnOrder(turnOrder, playerId) {
@@ -186,6 +439,15 @@ export class Tabletop {
     document.getElementById('btn-untap-all').addEventListener('click', () => this.untapAll());
     document.getElementById('btn-create-token').addEventListener('click', () => this.createToken());
     document.getElementById('btn-end-turn')?.addEventListener('click', () => this.endTurn());
+    document.getElementById('btn-pass-priority')?.addEventListener('click', () => this.passPriority());
+    document.getElementById('combat-actions')?.addEventListener('click', (event) => {
+      const action = event.target.closest?.('[data-combat-action]')?.dataset.combatAction;
+      if (action === 'start') this.startCombat(document.getElementById('combat-defender-select')?.value);
+      else if (action === 'confirm-attackers') this.confirmAttackers();
+      else if (action === 'declare-blockers') this.showBlockerSelection();
+      else if (action === 'confirm-blockers') this.confirmBlockers();
+      else if (action === 'assign-damage') this.prepareCombatDamage();
+    });
     document.getElementById('btn-play-selected')?.addEventListener('click', () => {
       if (this.selectedHandUid) this.playFromHand(this.selectedHandUid);
     });
@@ -279,7 +541,7 @@ export class Tabletop {
 
   getLandManaColors(card) {
     if (!this.isLand(card)) return [];
-    if (Array.isArray(card.produced_mana)) {
+    if (Array.isArray(card.produced_mana) && card.produced_mana.length) {
       return [...new Set(card.produced_mana.filter((color) => this.manaColors.includes(color)))];
     }
 
@@ -295,6 +557,15 @@ export class Tabletop {
     return basicTypes
       .filter(([type]) => new RegExp(`\\b${type}\\b`, 'i').test(typeLine))
       .map(([, color]) => color);
+  }
+
+  getManaSourceColors(permanent) {
+    const landColors = this.getLandManaColors(permanent.card);
+    const abilityColors = getSupportedActivatedAbilities(permanent.card)
+      .filter((ability) => ability.kind === 'tap-add-mana')
+      .map((ability) => ability.color)
+      .filter((color) => this.manaColors.includes(color));
+    return [...new Set([...landColors, ...abilityColors])];
   }
 
   togglePermanentTap(permanent) {
@@ -336,7 +607,9 @@ export class Tabletop {
     const symbols = [...cost.matchAll(/\{([^}]+)\}/g)].map((match) => match[1].toUpperCase());
     const available = [];
     for (const permanent of this.state.battlefield) {
-      const colors = this.getLandManaColors(permanent.card);
+      if (CombatEngine.isCreature(permanent) && permanent.enteredThisTurn &&
+        !CombatEngine.hasKeyword(permanent, 'haste|prisa')) continue;
+      const colors = this.getManaSourceColors(permanent);
       if (colors.length && !permanent.tapped) available.push({ colors, landUid: permanent.uid });
     }
 
@@ -453,6 +726,11 @@ export class Tabletop {
     this.state.bottomingHand = false;
     this.state.selectedBottomUids = [];
     this.state.turnStartedDraw = false;
+    this.state.combat = null;
+    this.state.blockerDeclaration = null;
+    this.appliedCombatIds.clear();
+    this.observedCombats.clear();
+    this.pendingSpellPositions.clear();
     deck.cards.forEach((entry) => {
       for (let i = 0; i < entry.qty; i++) {
         this.state.library.push({
@@ -468,13 +746,17 @@ export class Tabletop {
 
   shuffleLibrary(emit = true) {
     if (this.state.gameStarted && !this.requireTurn('Solo puedes mezclar durante tu turno.')) return;
+    this.shuffleLibraryContents();
+    this.log('Mazo mezclado.');
+    if (emit) this.emitChange();
+  }
+
+  shuffleLibraryContents() {
     const arr = this.state.library;
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
     }
-    this.log('Mazo mezclado.');
-    if (emit) this.emitChange();
   }
 
   drawCards(count = 1) {
@@ -630,6 +912,12 @@ export class Tabletop {
       return;
     }
 
+    if (this.state.combat && this.state.combat.stage !== 'complete') {
+      this.log('Resuelve o confirma el combate antes de terminar el turno.');
+      this.emitChange();
+      return;
+    }
+
     const playerId = this.getPlayerId() || 'local';
     const result = this.rulesEngine.finishTurn(playerId);
     if (!result.accepted) {
@@ -644,6 +932,24 @@ export class Tabletop {
     this.emitChange();
   }
 
+  passPriority() {
+    if (!this.rulesEngine) return false;
+    const playerId = this.getPlayerId() || 'local';
+    const result = this.rulesEngine.passPriority(playerId);
+    if (!result.accepted) {
+      this.log(result.reason);
+      this.emitChange();
+      return false;
+    }
+    if (result.resolved) {
+      const label = result.resolved.kind === 'ability' ? 'habilidad' : 'hechizo';
+      this.log(`Se resolvió la ${label} superior: ${result.resolved.card.name}.`);
+    }
+    this.applyEngineEvents(result.events || []);
+    this.emitChange();
+    return true;
+  }
+
   drawOneCard() {
     if (!this.state.library.length) {
       this.log('Pierdes la partida: intentaste robar con la biblioteca vacía.');
@@ -652,6 +958,34 @@ export class Tabletop {
       this.log('Robaste 1 carta al comenzar tu turno.');
     }
     this.state.turnStartedDraw = true;
+  }
+
+  resolveSearchBasicLand(sourceCard) {
+    const basics = this.state.library.filter((item) =>
+      /\bbasic\b/i.test(item.card.type_line || '') && this.isLand(item.card));
+    let chosenUid = basics.length === 1 ? basics[0].uid : null;
+    if (basics.length > 1) {
+      const choices = basics.map((item, index) => `${index + 1}. ${item.card.name}`).join('\n');
+      const selected = Number(prompt(
+        `Elige una tierra básica para ${sourceCard.name} (0 para no encontrar ninguna):\n${choices}`,
+        '1',
+      ));
+      if (Number.isInteger(selected) && selected >= 1 && selected <= basics.length) {
+        chosenUid = basics[selected - 1].uid;
+      }
+    }
+    if (chosenUid) {
+      const index = this.state.library.findIndex((item) => item.uid === chosenUid);
+      if (index >= 0) {
+        const [item] = this.state.library.splice(index, 1);
+        const permanent = this.createBattlefieldPermanent(item.card);
+        permanent.tapped = true;
+        this.log(`${item.card.name} entró al campo girada por ${sourceCard.name}.`);
+      }
+    } else {
+      this.log(`${sourceCard.name} no encontró una tierra básica.`);
+    }
+    this.shuffleLibraryContents();
   }
 
   syncTurnControl(control) {
@@ -669,8 +1003,8 @@ export class Tabletop {
     this.emitChange();
   }
 
-  cleanupTurn() {
-    if (this.state.hand.length > 7) {
+  cleanupTurn(discardHand = true) {
+    if (discardHand && this.state.hand.length > 7) {
       const discarded = this.state.hand.length - 7;
       const dropped = this.state.hand.splice(7);
       dropped.forEach((item) => this.state.graveyard.push(item));
@@ -678,12 +1012,18 @@ export class Tabletop {
     }
     this.state.battlefield.forEach((c) => {
       c.attacking = false;
+      c.attackSelected = false;
       c.blocking = false;
+      c.blockingAttackerUid = null;
+      c.wasBlocked = false;
       c.enteredThisTurn = false;
     });
     this.state.battlefield.forEach((c) => {
       c.damageMarked = 0;
+      c.temporaryModifiers = [];
     });
+    this.state.combat = null;
+    this.state.blockerDeclaration = null;
   }
 
   checkStateBasedActions() {
@@ -694,21 +1034,18 @@ export class Tabletop {
       const bfCard = this.state.battlefield[i];
       const typeLine = (bfCard.card.type_line || '').toLowerCase();
       if (!typeLine.includes('creature') && !typeLine.includes('criatura')) continue;
-      const toughness = this.getCreatureToughness(bfCard.card);
+      const toughness = this.getCreatureToughness(bfCard);
       const lethalMarkedDamage = toughness !== null && (bfCard.damageMarked || 0) >= toughness;
       if ((toughness !== null && toughness <= 0) || lethalMarkedDamage) {
         this.state.battlefield.splice(i, 1);
         this.state.graveyard.push({ uid: bfCard.uid, card: bfCard.card });
-        this.log(`${bfCard.card.name} fue al cementerio por resistencia 0 o menos.`);
+        this.log(`${bfCard.card.name} fue al cementerio por una acción basada en estado.`);
       }
     }
   }
 
-  getCreatureToughness(card) {
-    if (!card.power && !card.toughness) return null;
-    const toughness = String(card.toughness ?? '').trim();
-    if (!/^\d+$/.test(toughness)) return null;
-    return Number(toughness);
+  getCreatureToughness(permanent) {
+    return CombatEngine.getToughness(permanent);
   }
 
   createToken() {
@@ -758,6 +1095,8 @@ export class Tabletop {
       tapped: false,
       flipped: false,
       counters: 0,
+      temporaryModifiers: [],
+      ownerId: this.getPlayerId() || 'local',
       enteredThisTurn: true,
       attacking: false,
       blocking: false,
@@ -782,6 +1121,11 @@ export class Tabletop {
     }
 
     const playerId = this.getPlayerId() || 'local';
+    if (this.state.combat && this.state.combat.stage !== 'complete' &&
+      (isLand || !this.isInstant(card))) {
+      this.log('Durante el combate solo puedes lanzar instantáneos compatibles.');
+      return;
+    }
     const legality = this.rulesEngine.canPlayCard(playerId, card, isLand ? 'play-land' : 'cast');
     if (!legality.legal) {
       this.log(legality.reason);
@@ -814,26 +1158,89 @@ export class Tabletop {
       return;
     }
 
+    let targetSpellId = null;
+    let targetCreatureUid = null;
+    let targetControllerId = null;
+    const spellEffect = getSupportedSpellEffect(card);
+    if (spellEffect?.kind === 'counter-target-spell') {
+      const options = [...this.rulesEngine.state.stack]
+        .filter((spell) => spell.kind !== 'ability')
+        .reverse();
+      if (!options.length) {
+        this.log('No hay hechizos en la pila que puedas contrarrestar.');
+        return;
+      }
+      if (options.length === 1) {
+        [targetSpellId] = options.map(({ id }) => id);
+      } else {
+        const choices = options.map((spell, index) =>
+          `${index + 1}. ${spell.card.name} (${spell.casterId})`).join('\n');
+        const selected = Number(prompt(`Elige el hechizo objetivo:\n${choices}`, '1'));
+        if (!Number.isInteger(selected) || selected < 1 || selected > options.length) return;
+        targetSpellId = options[selected - 1].id;
+      }
+    }
+    if (spellEffect?.target === 'creature') {
+      const targets = [
+        ...this.state.battlefield
+          .filter((permanent) => CombatEngine.isCreature(permanent))
+          .map((permanent) => ({
+            uid: permanent.uid,
+            controllerId: permanent.ownerId || permanent.controllerId || playerId,
+            name: permanent.card.name,
+          })),
+        ...this.getOpponentStates().flatMap((opponent) => (opponent.battlefield || [])
+          .filter((permanent) => CombatEngine.isCreature(permanent))
+          .map((permanent) => ({
+            uid: permanent.uid,
+            controllerId: permanent.ownerId || permanent.controllerId || opponent.peerId,
+            name: `${permanent.card.name} (${opponent.name || 'oponente'})`,
+          }))),
+      ];
+      if (!targets.length) {
+        this.log('No hay criaturas legales para elegir como objetivo.');
+        return;
+      }
+      let selectedTarget = targets[0];
+      if (targets.length > 1) {
+        const choices = targets.map((target, index) => `${index + 1}. ${target.name}`).join('\n');
+        const selected = Number(prompt(`Elige una criatura objetivo:\n${choices}`, '1'));
+        if (!Number.isInteger(selected) || selected < 1 || selected > targets.length) return;
+        selectedTarget = targets[selected - 1];
+      }
+      targetCreatureUid = selectedTarget.uid;
+      targetControllerId = selectedTarget.controllerId;
+    }
+
     if (!this.payManaCost(card, xValue)) {
       this.emitChange();
       return;
     }
     const actionId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-    const result = this.rulesEngine.playNonLandCard(playerId, card, actionId);
+    const result = this.rulesEngine.playNonLandCard(
+      playerId,
+      card,
+      actionId,
+      targetSpellId,
+      uid,
+      targetCreatureUid,
+      targetControllerId,
+    );
     if (!result.legal) {
       this.log(result.reason);
       this.emitChange();
       return;
     }
     const [item] = this.state.hand.splice(idx, 1);
+    if (position) this.pendingSpellPositions.set(uid, position);
     if (this.selectedHandUid === uid) this.selectedHandUid = null;
-    const typeLine = (item.card.type_line || '').toLocaleLowerCase();
-    if (this.isInstant(item.card) || /\b(sorcery|conjuro)\b/.test(typeLine)) {
-      this.state.graveyard.push(item);
-    } else {
-      this.createBattlefieldPermanent(item.card, position?.x, position?.y, item.uid);
-    }
-    this.log(`Jugaste ${item.card.name}; las tierras necesarias se giraron automáticamente.`);
+    const targetDescription = targetSpellId
+      ? ` apuntando a ${this.rulesEngine.state.stack.find((spell) => spell.id === targetSpellId)?.card.name || 'un hechizo'}`
+      : targetCreatureUid
+        ? ` apuntando a ${[...this.state.battlefield, ...this.getOpponentStates().flatMap((opponent) =>
+          opponent.battlefield || [])].find((permanent) => permanent.uid === targetCreatureUid)?.card.name || 'una criatura'}`
+        : '';
+    this.log(`Lanzaste ${item.card.name}${targetDescription}; queda en la pila. El maná se pagó automáticamente.`);
     this.syncDisplayedRuleState();
     this.emitChange();
   }
@@ -842,7 +1249,21 @@ export class Tabletop {
     const idx = this.state.battlefield.findIndex((c) => c.uid === this.contextTargetUid);
     if (idx === -1) return;
     const bfCard = this.state.battlefield[idx];
+    if (action === 'block') {
+      this.showBlockerSelection(bfCard.uid);
+      return;
+    }
+    if (action === 'activate') {
+      this.activatePermanentAbility(bfCard);
+      return;
+    }
     if (!this.requireTurn()) return;
+    if ((bfCard.attacking || bfCard.blocking) &&
+      ['flip', 'counter-plus', 'counter-minus', 'to-hand', 'to-graveyard', 'to-exile', 'to-library-top']
+        .includes(action)) {
+      this.log('No puedes modificar o retirar una criatura mientras participa en combate.');
+      return;
+    }
 
     switch (action) {
       case 'tap':
@@ -888,58 +1309,576 @@ export class Tabletop {
   }
 
   toggleAttack(bfCard) {
-    if (!this.requireTurn()) return;
-    if (bfCard.attacking) {
-      bfCard.attacking = false;
-      bfCard.tapped = false;
-      this.log(`${bfCard.card.name} dejó de atacar.`);
+    const combat = this.state.combat;
+    const localPlayerId = this.getPlayerId() || 'local';
+    if (!combat || combat.stage !== 'attackers' ||
+      combat.attackerPlayerId !== localPlayerId ||
+      this.rulesEngine?.state.activePlayerId !== localPlayerId) {
+      this.log('Solo puedes seleccionar atacantes durante tu declaración de atacantes.');
       return;
     }
-    const typeLine = (bfCard.card.type_line || '').toLowerCase();
-    const oracle = (bfCard.card.oracle_text || '').toLowerCase();
-    if (!typeLine.includes('creature')) {
-      this.log('Solo las criaturas pueden atacar.');
+    if (bfCard.attackSelected) {
+      bfCard.attackSelected = false;
+      this.log(`${bfCard.card.name} ya no está seleccionada como atacante.`);
       return;
     }
-    if (bfCard.tapped) {
-      this.log('Una criatura girada no puede atacar.');
+    const legality = CombatEngine.canAttack(bfCard, localPlayerId);
+    if (!legality.legal) {
+      this.log(legality.reason);
       return;
     }
-    if (bfCard.enteredThisTurn && !oracle.includes('prisa') && !oracle.includes('hast')) {
-      this.log('Esta criatura sufrió enfermedad de invocación y no puede atacar este turno.');
-      return;
-    }
-    if (oracle.includes('defensor')) {
-      this.log('Una criatura con defensor no puede atacar.');
-      return;
-    }
-    bfCard.attacking = true;
-    bfCard.blocking = false;
-    bfCard.tapped = !oracle.includes('vigilancia') && !oracle.includes('vigilance');
-    this.log(`${bfCard.card.name} fue declarado atacante.`);
+    bfCard.attackSelected = true;
+    this.log(`${bfCard.card.name} está seleccionada como atacante. Confirma la declaración.`);
   }
 
   toggleBlock(bfCard) {
-    if (!this.rulesEngine ||
-      this.rulesEngine.state.activePlayerId === (this.getPlayerId() || 'local') ||
+    this.showBlockerSelection(bfCard.uid);
+  }
+
+  getRemoteState(playerId) {
+    return (this.getOpponentStates() || []).find((opponent) => opponent.peerId === playerId);
+  }
+
+  getIncomingCombat() {
+    const localPlayerId = this.getPlayerId() || 'local';
+    const activePlayerId = this.rulesEngine?.state.activePlayerId;
+    return (this.getOpponentStates() || []).find((opponent) =>
+      opponent.peerId === activePlayerId &&
+      opponent.combat?.defendingPlayerId === localPlayerId &&
+      ['blockers', 'damage', 'complete'].includes(opponent.combat.stage));
+  }
+
+  startCombat(defendingPlayerId) {
+    const localPlayerId = this.getPlayerId() || 'local';
+    if (!this.state.gameStarted || !this.rulesEngine ||
+      this.rulesEngine.state.activePlayerId !== localPlayerId ||
+      this.rulesEngine.state.turnClosed || this.rulesEngine.state.stack.length || this.state.combat) {
+      this.log('Solo el jugador activo puede iniciar un combate.');
+      return false;
+    }
+    const turnOrder = this.rulesEngine.playerIds;
+    const opponent = this.getRemoteState(defendingPlayerId);
+    if (!turnOrder.includes(defendingPlayerId) || !opponent || defendingPlayerId === localPlayerId) {
+      this.log('Selecciona un oponente conectado para iniciar el combate.');
+      return false;
+    }
+
+    this.state.battlefield.forEach((permanent) => { permanent.attackSelected = false; });
+    this.state.combat = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      attackerPlayerId: localPlayerId,
+      defendingPlayerId,
+      stage: 'attackers',
+      attackers: [],
+      blockerAssignments: [],
+      blockedAttackerUids: [],
+      blockerOrder: {},
+      damageAssignments: [],
+      result: null,
+    };
+    this.log('Selecciona las criaturas atacantes y confirma la declaración.');
+    this.emitChange();
+    return true;
+  }
+
+  confirmAttackers() {
+    const combat = this.state.combat;
+    const localPlayerId = this.getPlayerId() || 'local';
+    if (!combat || combat.stage !== 'attackers' ||
+      combat.attackerPlayerId !== localPlayerId ||
+      this.rulesEngine?.state.activePlayerId !== localPlayerId ||
       this.rulesEngine.state.turnClosed) {
-      this.log('Solo el jugador que no está en turno puede declarar bloqueadoras.');
+      this.log('No puedes confirmar atacantes en este momento.');
+      return false;
+    }
+
+    const attackerUids = this.state.battlefield
+      .filter((permanent) => permanent.attackSelected)
+      .map((permanent) => permanent.uid);
+    const validation = CombatEngine.validateAttackers({
+      activePlayerId: localPlayerId,
+      defendingPlayerId: combat.defendingPlayerId,
+      battlefield: this.state.battlefield,
+      attackerUids,
+    });
+    if (!validation.legal) {
+      this.log(validation.reason);
+      return false;
+    }
+
+    for (const permanent of this.state.battlefield) {
+      permanent.attackSelected = false;
+      if (!attackerUids.includes(permanent.uid)) continue;
+      permanent.attacking = true;
+      permanent.tapped = !CombatEngine.hasKeyword(permanent, 'vigilance|vigilancia');
+    }
+    combat.attackers = attackerUids;
+    combat.stage = 'blockers';
+    this.log(`Declaraste ${attackerUids.length} atacante(s). El jugador defensor debe declarar bloqueadoras.`);
+    this.emitChange();
+    return true;
+  }
+
+  showBlockerSelection(selectedBlockerUid = '') {
+    const incoming = this.getIncomingCombat();
+    const localPlayerId = this.getPlayerId() || 'local';
+    if (!incoming || incoming.combat.stage !== 'blockers') {
+      this.log('No hay una declaración de bloqueadoras pendiente.');
       return;
     }
-    const typeLine = (bfCard.card.type_line || '').toLowerCase();
-    if (!typeLine.includes('creature')) {
-      this.log('Solo las criaturas pueden bloquear.');
+    if (this.rulesEngine?.state.turnClosed) {
+      this.log('El combate ya no acepta declaraciones en este turno.');
       return;
     }
-    if (bfCard.tapped) {
-      this.log('Una criatura girada no puede bloquear.');
+
+    const combat = incoming.combat;
+    let declaration = this.state.blockerDeclaration;
+    if (declaration?.combatId !== combat.id) {
+      declaration = {
+        combatId: combat.id,
+        defenderPlayerId: localPlayerId,
+        assignments: [],
+        confirmed: false,
+      };
+      this.state.blockerDeclaration = declaration;
+    }
+    if (declaration.confirmed) {
+      this.log('Las bloqueadoras ya fueron confirmadas.');
       return;
     }
-    bfCard.blocking = !bfCard.blocking;
-    bfCard.attacking = false;
-    this.log(bfCard.blocking
-      ? `${bfCard.card.name} fue declarada bloqueadora.`
-      : `${bfCard.card.name} dejó de bloquear.`);
+
+    const attackers = incoming.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking);
+    const blockers = this.state.battlefield.filter((permanent) =>
+      CombatEngine.isCreature(permanent) &&
+      (permanent.ownerId || permanent.controllerId) === localPlayerId &&
+      !permanent.tapped && !permanent.attacking && !permanent.blocking);
+    const overlay = document.getElementById('modal-overlay');
+    const title = document.getElementById('modal-title');
+    const body = document.getElementById('modal-body');
+    title.textContent = 'Declarar bloqueadoras';
+    body.replaceChildren();
+
+    const selection = document.createElement('div');
+    selection.className = 'combat-blocker-selection';
+    const blockerSelect = document.createElement('select');
+    blockerSelect.className = 'input-select';
+    blockerSelect.setAttribute('aria-label', 'Criatura bloqueadora');
+    blockers.forEach((blocker) => {
+      const option = document.createElement('option');
+      option.value = blocker.uid;
+      option.textContent = blocker.card.name;
+      blockerSelect.appendChild(option);
+    });
+    if (selectedBlockerUid && blockers.some((item) => item.uid === selectedBlockerUid)) {
+      blockerSelect.value = selectedBlockerUid;
+    }
+
+    const attackerSelect = document.createElement('select');
+    attackerSelect.className = 'input-select';
+    attackerSelect.setAttribute('aria-label', 'Atacante que se bloqueará');
+    attackers.forEach((attacker) => {
+      const option = document.createElement('option');
+      option.value = attacker.uid;
+      option.textContent = attacker.card.name;
+      attackerSelect.appendChild(option);
+    });
+    const addButton = document.createElement('button');
+    addButton.type = 'button';
+    addButton.className = 'btn-sm';
+    addButton.textContent = 'Asignar bloqueadora';
+    addButton.disabled = blockers.length === 0 || attackers.length === 0;
+    addButton.addEventListener('click', () => {
+      const assignments = [
+        ...declaration.assignments,
+        { blockerUid: blockerSelect.value, attackerUid: attackerSelect.value },
+      ];
+      const validation = CombatEngine.validateBlockers({
+        defendingPlayerId: localPlayerId,
+        attackers,
+        blockers: this.state.battlefield,
+        assignments,
+      });
+      if (!validation.legal) {
+        this.log(validation.reason);
+        return;
+      }
+      declaration = { ...declaration, assignments: validation.assignments };
+      this.state.blockerDeclaration = declaration;
+      this.emitChange();
+      this.showBlockerSelection();
+    });
+    selection.append(blockerSelect, attackerSelect, addButton);
+    body.appendChild(selection);
+
+    const assignmentsList = document.createElement('div');
+    assignmentsList.className = 'combat-assignment-list';
+    if (!declaration.assignments.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = 'Todavía no asignaste bloqueadoras. Puedes confirmar sin bloquear.';
+      assignmentsList.appendChild(empty);
+    }
+    declaration.assignments.forEach((assignment) => {
+      const blocker = this.state.battlefield.find((item) => item.uid === assignment.blockerUid);
+      const attacker = attackers.find((item) => item.uid === assignment.attackerUid);
+      const row = document.createElement('div');
+      row.className = 'combat-assignment-row';
+      const label = document.createElement('span');
+      label.textContent = `${blocker?.card.name || 'Criatura'} bloquea a ${attacker?.card.name || 'atacante'}`;
+      const removeButton = document.createElement('button');
+      removeButton.type = 'button';
+      removeButton.className = 'btn-xs';
+      removeButton.textContent = 'Quitar';
+      removeButton.addEventListener('click', () => {
+        declaration = {
+          ...declaration,
+          assignments: declaration.assignments.filter((entry) =>
+            entry.blockerUid !== assignment.blockerUid),
+        };
+        this.state.blockerDeclaration = declaration;
+        this.emitChange();
+        this.showBlockerSelection();
+      });
+      row.append(label, removeButton);
+      assignmentsList.appendChild(row);
+    });
+    body.appendChild(assignmentsList);
+
+    const confirmButton = document.createElement('button');
+    confirmButton.type = 'button';
+    confirmButton.className = 'btn primary bottoming-confirm';
+    confirmButton.textContent = 'Confirmar bloqueadoras';
+    confirmButton.addEventListener('click', () => this.confirmBlockers());
+    body.appendChild(confirmButton);
+    overlay.classList.remove('hidden');
+  }
+
+  confirmBlockers() {
+    const incoming = this.getIncomingCombat();
+    const declaration = this.state.blockerDeclaration;
+    const localPlayerId = this.getPlayerId() || 'local';
+    if (!incoming || incoming.combat.stage !== 'blockers' ||
+      declaration?.combatId !== incoming.combat.id ||
+      declaration.defenderPlayerId !== localPlayerId ||
+      declaration.confirmed || this.rulesEngine?.state.turnClosed) {
+      this.log('No puedes confirmar bloqueadoras en este momento.');
+      return false;
+    }
+
+    const attackers = incoming.battlefield.filter((permanent) =>
+      incoming.combat.attackers.includes(permanent.uid) && permanent.attacking);
+    const validation = CombatEngine.validateBlockers({
+      defendingPlayerId: localPlayerId,
+      attackers,
+      blockers: this.state.battlefield,
+      assignments: declaration.assignments,
+    });
+    if (!validation.legal) {
+      this.log(validation.reason);
+      return false;
+    }
+
+    declaration.assignments = validation.assignments;
+    declaration.confirmed = true;
+    for (const assignment of declaration.assignments) {
+      const blocker = this.state.battlefield.find((item) => item.uid === assignment.blockerUid);
+      blocker.blocking = true;
+      blocker.blockingAttackerUid = assignment.attackerUid;
+    }
+    document.getElementById('modal-overlay').classList.add('hidden');
+    this.log(`Confirmaste ${declaration.assignments.length} bloqueadora(s).`);
+    this.emitChange();
+    return true;
+  }
+
+  prepareCombatDamage() {
+    const combat = this.state.combat;
+    const localPlayerId = this.getPlayerId() || 'local';
+    const defender = combat && this.getRemoteState(combat.defendingPlayerId);
+    const declaration = defender?.blockerDeclaration;
+    if (!combat || combat.stage !== 'blockers' ||
+      combat.attackerPlayerId !== localPlayerId ||
+      this.rulesEngine?.state.activePlayerId !== localPlayerId ||
+      !declaration?.confirmed || declaration.combatId !== combat.id) {
+      this.log('Espera a que el jugador defensor confirme sus bloqueadoras.');
+      return false;
+    }
+
+    const attackers = this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking);
+    const validation = CombatEngine.validateBlockers({
+      defendingPlayerId: combat.defendingPlayerId,
+      attackers,
+      blockers: defender.battlefield || [],
+      assignments: declaration.assignments,
+    });
+    if (!validation.legal) {
+      this.log(`La declaración de bloqueadoras no es válida: ${validation.reason}`);
+      return false;
+    }
+
+    combat.blockerAssignments = validation.assignments;
+    combat.blockedAttackerUids = [...new Set(validation.assignments.map((entry) => entry.attackerUid))];
+    combat.blockerOrder = {};
+    for (const assignment of validation.assignments) {
+      combat.blockerOrder[assignment.attackerUid] ||= [];
+      combat.blockerOrder[assignment.attackerUid].push(assignment.blockerUid);
+    }
+    combat.stage = 'damage';
+    combat.damageAssignments = [];
+    this.emitChange();
+    this.showDamageAssignment();
+    return true;
+  }
+
+  showDamageAssignment() {
+    const combat = this.state.combat;
+    if (!combat || combat.stage !== 'damage') return;
+    const defender = this.getRemoteState(combat.defendingPlayerId);
+    const attackers = this.state.battlefield.filter((permanent) => combat.attackers.includes(permanent.uid));
+    const blockers = defender?.battlefield || [];
+    const defaults = CombatEngine.defaultDamageAssignments({
+      attackers,
+      blockers,
+      blockerAssignments: combat.blockerAssignments,
+      blockerOrder: combat.blockerOrder,
+    });
+    const saved = new Map((combat.damageAssignments || []).map((entry) =>
+      [`${entry.attackerUid}\u0000${entry.blockerUid}`, entry.amount]));
+    const overlay = document.getElementById('modal-overlay');
+    const title = document.getElementById('modal-title');
+    const body = document.getElementById('modal-body');
+    title.textContent = 'Asignar daño de combate';
+    body.replaceChildren();
+
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = 'Asigna toda la fuerza a las bloqueadoras en el orden elegido; el daño se aplica simultáneamente.';
+    body.appendChild(note);
+    const assignments = new Map(defaults.map((entry) =>
+      [`${entry.attackerUid}\u0000${entry.blockerUid}`, entry.amount]));
+
+    const persistDraft = () => {
+      combat.damageAssignments = [...body.querySelectorAll('[data-damage-attacker]')].map((input) => ({
+        attackerUid: input.dataset.damageAttacker,
+        blockerUid: input.dataset.damageBlocker,
+        amount: input.value.trim() === '' ? Number.NaN : Number(input.value),
+      }));
+    };
+
+    for (const attacker of attackers) {
+      const assigned = (combat.blockerOrder[attacker.uid] || [])
+        .map((uid) => blockers.find((item) => item.uid === uid))
+        .filter(Boolean);
+      const heading = document.createElement('h4');
+      heading.textContent = assigned.length
+        ? `${attacker.card.name} (${CombatEngine.getPower(attacker)} de fuerza)`
+        : `${attacker.card.name}: sin bloqueadoras, hará daño al jugador defensor`;
+      body.appendChild(heading);
+      if (!assigned.length) continue;
+
+      const list = document.createElement('div');
+      list.className = 'combat-damage-list';
+      assigned.forEach((blocker, index) => {
+        const row = document.createElement('div');
+        row.className = 'combat-assignment-row';
+        const orderLabel = document.createElement('span');
+        orderLabel.textContent = `${index + 1}. ${blocker.card.name}`;
+        const reorder = document.createElement('div');
+        reorder.className = 'combat-order-buttons';
+        for (const [label, delta] of [['↑', -1], ['↓', 1]]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn-xs';
+          button.textContent = label;
+          button.setAttribute('aria-label', `${delta < 0 ? 'Subir' : 'Bajar'} orden de ${blocker.card.name}`);
+          button.disabled = index + delta < 0 || index + delta >= assigned.length;
+          button.addEventListener('click', () => {
+            persistDraft();
+            const order = combat.blockerOrder[attacker.uid];
+            [order[index], order[index + delta]] = [order[index + delta], order[index]];
+            this.showDamageAssignment();
+          });
+          reorder.appendChild(button);
+        }
+        const damageInput = document.createElement('input');
+        damageInput.className = 'input-text combat-damage-input';
+        damageInput.type = 'number';
+        damageInput.min = '0';
+        damageInput.step = '1';
+        damageInput.inputMode = 'numeric';
+        damageInput.setAttribute('aria-label', `Daño de ${attacker.card.name} a ${blocker.card.name}`);
+        damageInput.dataset.damageAttacker = attacker.uid;
+        damageInput.dataset.damageBlocker = blocker.uid;
+        const key = `${attacker.uid}\u0000${blocker.uid}`;
+        damageInput.value = String(saved.get(key) ?? assignments.get(key) ?? 0);
+        damageInput.addEventListener('input', persistDraft);
+        row.append(orderLabel, reorder, damageInput);
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+    }
+
+    const confirmButton = document.createElement('button');
+    confirmButton.type = 'button';
+    confirmButton.className = 'btn primary bottoming-confirm';
+    confirmButton.textContent = 'Resolver daño';
+    confirmButton.addEventListener('click', () => {
+      persistDraft();
+      this.resolveCombat(combat.damageAssignments);
+    });
+    body.appendChild(confirmButton);
+    overlay.classList.remove('hidden');
+  }
+
+  resolveCombat(damageAssignments = this.state.combat?.damageAssignments || []) {
+    const combat = this.state.combat;
+    const localPlayerId = this.getPlayerId() || 'local';
+    const defender = combat && this.getRemoteState(combat.defendingPlayerId);
+    if (!combat || combat.stage !== 'damage' ||
+      combat.attackerPlayerId !== localPlayerId ||
+      this.rulesEngine?.state.activePlayerId !== localPlayerId ||
+      !defender?.blockerDeclaration?.confirmed ||
+      defender.blockerDeclaration.combatId !== combat.id) {
+      this.log('Este combate ya se resolvió o no está bajo tu autoridad.');
+      return false;
+    }
+
+    if (canonicalAssignments(combat.blockerAssignments) !==
+      canonicalAssignments(defender.blockerDeclaration.assignments)) {
+      this.log('La declaración de bloqueadoras cambió después de ser confirmada.');
+      return false;
+    }
+    combat.attackerSnapshot = structuredClone(this.state.battlefield.filter((permanent) =>
+      combat.attackers.includes(permanent.uid) && permanent.attacking));
+    const result = CombatEngine.resolveDamage({
+      combatId: combat.id,
+      attackerPlayerId: combat.attackerPlayerId,
+      defendingPlayerId: combat.defendingPlayerId,
+      attackers: combat.attackerSnapshot,
+      blockers: defender.battlefield || [],
+      blockerAssignments: combat.blockerAssignments,
+      blockedAttackerUids: combat.blockedAttackerUids,
+      blockerOrder: combat.blockerOrder,
+      damageAssignments,
+    });
+    if (!result.legal) {
+      this.log(result.reason);
+      return false;
+    }
+
+    combat.result = result.result;
+    combat.stage = 'complete';
+    for (const uid of combat.blockedAttackerUids) {
+      const attacker = this.state.battlefield.find((item) => item.uid === uid);
+      if (attacker) attacker.wasBlocked = true;
+    }
+    this.applyCombatResult(result.result, false);
+    document.getElementById('modal-overlay').classList.add('hidden');
+    this.log('El daño de combate se aplicó simultáneamente.');
+    this.emitChange();
+    return true;
+  }
+
+  applyCombatResult(result, emit = true) {
+    if (!result?.combatId || this.appliedCombatIds.has(result.combatId)) return false;
+    this.appliedCombatIds.add(result.combatId);
+    const localPlayerId = this.getPlayerId() || 'local';
+    const destroyed = CombatEngine.applyDamage(this.state, localPlayerId, result);
+    for (const damage of result.playerDamage) {
+      if (damage.playerId === localPlayerId) this.log(`Recibiste ${damage.amount} de daño de combate.`);
+    }
+    for (const damage of result.creatureDamage) {
+      if (damage.controllerId === localPlayerId) {
+        this.log(`${damage.amount} de daño de combate marcado en ${damage.creatureUid}.`);
+      }
+    }
+    for (const uid of destroyed) this.log(`${uid} fue al cementerio por daño de combate.`);
+    if (emit) this.emitChange();
+    return true;
+  }
+
+  renderCombatControls() {
+    const controls = document.getElementById('combat-controls');
+    const status = document.getElementById('combat-status');
+    const actions = document.getElementById('combat-actions');
+    if (!controls || !status || !actions) return;
+    actions.replaceChildren();
+    status.textContent = '';
+    const localPlayerId = this.getPlayerId() || 'local';
+    const combat = this.state.combat;
+    const createButton = (label, action) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-sm';
+      button.dataset.combatAction = action;
+      button.textContent = label;
+      actions.appendChild(button);
+    };
+    let visible = false;
+
+    if (combat?.attackerPlayerId === localPlayerId) {
+      visible = true;
+      if (combat.stage === 'attackers') {
+        status.textContent = 'Selecciona varios atacantes en el campo y confirma.';
+        createButton('Confirmar atacantes', 'confirm-attackers');
+      } else if (combat.stage === 'blockers') {
+        const defender = this.getRemoteState(combat.defendingPlayerId);
+        const declaration = defender?.blockerDeclaration;
+        if (declaration?.combatId === combat.id && declaration.confirmed) {
+          status.textContent = 'Bloqueadoras confirmadas; el atacante debe asignar el daño.';
+          createButton('Asignar daño', 'assign-damage');
+        } else {
+          status.textContent = 'Esperando la declaración de bloqueadoras.';
+        }
+      } else if (combat.stage === 'damage') {
+        status.textContent = 'Asigna daño y resuelve el combate.';
+        createButton('Asignar daño', 'assign-damage');
+      } else {
+        status.textContent = 'Daño de combate resuelto.';
+      }
+    } else {
+      const incoming = this.getIncomingCombat();
+      if (incoming) {
+        visible = true;
+        const declaration = this.state.blockerDeclaration;
+        if (incoming.combat.stage === 'blockers' &&
+          declaration?.combatId === incoming.combat.id && declaration.confirmed) {
+          status.textContent = 'Bloqueadoras confirmadas; espera la resolución del atacante.';
+        } else if (incoming.combat.stage === 'blockers') {
+          status.textContent = 'Elige qué criaturas bloquean a cada atacante.';
+          createButton('Declarar bloqueadoras', 'declare-blockers');
+        } else if (incoming.combat.stage === 'complete') {
+          status.textContent = 'Daño de combate resuelto.';
+        }
+      }
+    }
+
+    if (!visible && this.state.gameStarted && this.rulesEngine &&
+      this.rulesEngine.state.activePlayerId === localPlayerId &&
+      !this.rulesEngine.state.turnClosed && !combat) {
+      const turnOrder = this.rulesEngine.playerIds;
+      const opponents = (this.getOpponentStates() || []).filter((opponent) =>
+        opponent.peerId !== localPlayerId && turnOrder.includes(opponent.peerId));
+      if (opponents.length) {
+        visible = true;
+        status.textContent = 'Inicia el combate y elige al jugador defensor.';
+        const select = document.createElement('select');
+        select.id = 'combat-defender-select';
+        select.className = 'input-select';
+        select.setAttribute('aria-label', 'Jugador defensor');
+        opponents.forEach((opponent) => {
+          const option = document.createElement('option');
+          option.value = opponent.peerId;
+          option.textContent = opponent.name || opponent.peerId;
+          select.appendChild(option);
+        });
+        actions.appendChild(select);
+        createButton('Iniciar combate', 'start');
+      }
+    }
+    controls.classList.toggle('hidden', !visible);
   }
 
   openZoneModal(titleText, zoneKey) {
@@ -980,7 +1919,37 @@ export class Tabletop {
     overlay.classList.remove('hidden');
   }
 
+  renderPriorityControls() {
+    const controls = document.getElementById('priority-controls');
+    const status = document.getElementById('priority-status');
+    const stackItems = document.getElementById('stack-items');
+    const passButton = document.getElementById('btn-pass-priority');
+    if (!controls || !status || !stackItems || !passButton) return;
+    const rules = this.rulesEngine?.state;
+    const stack = rules?.stack || [];
+    const visible = Boolean(this.state.gameStarted && rules && stack.length);
+    controls.classList.toggle('hidden', !visible);
+    stackItems.replaceChildren();
+    if (!visible) return;
+
+    const localPlayerId = this.getPlayerId() || 'local';
+    const hasPriority = rules.priorityPlayerId === localPlayerId;
+    const lastPassedPlayerId = rules.passedPriorityIds?.at(-1);
+    const previousPass = lastPassedPlayerId ? `${lastPassedPlayerId} pasó prioridad. ` : '';
+    status.textContent = hasPriority
+      ? `${previousPass}Tienes prioridad.`
+      : `${previousPass}Prioridad de ${rules.priorityPlayerId}; esperando su decisión.`;
+    passButton.hidden = !hasPriority;
+    for (const [index, spell] of [...stack].reverse().entries()) {
+      const item = document.createElement('li');
+      item.textContent = `${index === 0 ? 'Arriba: ' : ''}${spell.card.name} — ${spell.casterId}`;
+      stackItems.appendChild(item);
+    }
+  }
+
   render() {
+    this.renderCombatControls();
+    this.renderPriorityControls();
     const isMyTurn = !this.state.gameStarted || this.canAct();
     const canDrawForTurn = false;
     const drawButton = document.getElementById('btn-draw-card');
@@ -1034,7 +2003,10 @@ export class Tabletop {
       .forEach((button) => { button.disabled = this.state.gameStarted && !isMyTurn; });
     const endTurnButton = document.getElementById('btn-end-turn');
     if (endTurnButton) {
-      endTurnButton.disabled = !this.state.gameStarted || !this.rulesEngine || !isMyTurn;
+      endTurnButton.disabled = !this.state.gameStarted || !this.rulesEngine || !isMyTurn ||
+        Boolean(this.state.combat && this.state.combat.stage !== 'complete') ||
+        Boolean(this.rulesEngine?.state.stack.length) ||
+        this.rulesEngine?.state.priorityPlayerId !== (this.getPlayerId() || 'local');
       endTurnButton.textContent = 'Terminar turno';
       endTurnButton.title = 'Termina tu turno; el siguiente jugador endereza sus permanentes y roba.';
     }
@@ -1191,7 +2163,7 @@ export class Tabletop {
 
     this.state.battlefield.forEach((bfCard) => {
       const div = document.createElement('div');
-      div.className = `bf-card ${bfCard.tapped ? 'tapped' : ''} ${bfCard.attacking ? 'attacking' : ''} ${bfCard.blocking ? 'blocking' : ''}${bfCard.uid === this.selectedBattlefieldUid ? ' selected' : ''}`;
+      div.className = `bf-card ${bfCard.tapped ? 'tapped' : ''} ${bfCard.attackSelected ? 'attack-selected' : ''} ${bfCard.attacking ? 'attacking' : ''} ${bfCard.blocking ? 'blocking' : ''}${bfCard.uid === this.selectedBattlefieldUid ? ' selected' : ''}`;
       div.style.left = `${bfCard.x}px`;
       div.style.top = `${bfCard.y}px`;
       const imgSrc = bfCard.flipped ? bfCard.card.backImage : bfCard.card.image;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261218-23" />
+  <link rel="stylesheet" href="styles/main.css?v=20261218-24" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
@@ -103,6 +103,10 @@
                 <p id="opening-hand-status" class="muted" aria-live="polite">Reparte tu mano inicial de siete cartas.</p>
                 <button id="btn-resume-bottoming" class="btn-sm" type="button" hidden>Volver a elegir cartas</button>
               </div>
+              <div class="panel-card mobile-game-log-box">
+                <h3>Registro</h3>
+                <div id="mobile-game-log" class="game-log" role="log" aria-live="polite"></div>
+              </div>
             </div>
           </details>
         </aside>
@@ -112,6 +116,15 @@
           <div class="turn-controls panel-card" aria-live="polite">
             <div class="turn-actions">
               <button id="btn-end-turn" class="btn">Terminar turno</button>
+            </div>
+            <div class="combat-controls">
+              <span id="combat-status" class="muted" role="status"></span>
+              <div id="combat-actions" class="combat-actions"></div>
+            </div>
+            <div id="priority-controls" class="priority-controls hidden">
+              <span id="priority-status" class="muted" role="status"></span>
+              <ol id="stack-items" class="stack-items"></ol>
+              <button id="btn-pass-priority" class="btn-sm" type="button" hidden>Pasar prioridad</button>
             </div>
           </div>
           <div id="turn-order-indicator" class="turn-order-indicator hidden" role="status" aria-live="polite"></div>
@@ -391,8 +404,9 @@
   <!-- Context Menu for Cards -->
   <div id="card-context-menu" class="context-menu hidden">
     <button data-action="tap">↻ Girar / Enderezar</button>
-    <button data-action="attack">⚔️ Declarar / quitar ataque</button>
-    <button data-action="block">🛡️ Declarar / quitar bloqueo</button>
+    <button data-action="attack">⚔️ Seleccionar atacante</button>
+    <button data-action="block">🛡️ Asignar bloqueadora</button>
+    <button data-action="activate">⚡ Activar habilidad compatible</button>
     <button data-action="flip">🔄 Dar vuelta</button>
     <button data-action="counter-plus">➕ Agregar Contador +1/+1</button>
     <button data-action="counter-minus">➖ Quitar Contador</button>
@@ -423,6 +437,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261218-29"></script>
+  <script type="module" src="js/app.js?v=20261218-31"></script>
 </body>
 </html>

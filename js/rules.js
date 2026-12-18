@@ -46,7 +46,7 @@ const RULES_SECTIONS = [
         <li>Si juegas una tierra después de haber jugado otra carta, no podrás realizar más acciones ese turno.</li>
         <li>Usa <strong>Terminar turno</strong> para pasar directamente al siguiente jugador.</li>
       </ul>
-      <p>La mesa no usa fases ni permite lanzar cartas durante el turno rival. El combate y los efectos de Oracle aún no se resuelven automáticamente.</p>
+      <p>La mesa no usa fases generales. Los hechizos y habilidades compatibles van a la pila; el jugador con prioridad puede pasar o responder con un instantáneo compatible, y todos deben pasar para resolver el objeto superior. Inicia el combate durante tu turno, selecciona y confirma atacantes; luego el defensor declara sus bloqueadoras y tú asignas el daño antes de resolverlo. Se admiten criaturas con fuerza y resistencia numéricas, prisa, vigilancia, defensor, vuelo y alcance; otras habilidades de combate todavía no se aplican.</p>
     `,
   },
   {
@@ -54,7 +54,7 @@ const RULES_SECTIONS = [
     title: '4. Responder y la Pila',
     html: `
       <h2>Responder y la Pila</h2>
-      <p>La versión simplificada de la mesa no implementa respuestas ni una pila interactiva: las cartas jugadas se mueven inmediatamente a su zona correspondiente.</p>
+      <p>La pila admite <em>Counter target spell</em>, el modificador exacto de criatura hasta fin de turno y la habilidad de búsqueda básica de Evolving Wilds. Los objetos se resuelven cuando todos pasan prioridad consecutivamente. Los demás efectos Oracle se rechazan antes de pagar su coste; aún no existe resolución manual interactiva.</p>
     `,
   },
   {
