@@ -2142,3 +2142,23 @@ body {
   .video-wrapper { height: 32dvh; min-height: 160px; }
   .opponent-bar:not(.has-opponents) #opponent-empty { display: none; }
 }
+
+/* Preserve glass refraction while keeping backdrop blur nearly imperceptible. */
+.turn-order-indicator,
+.topbar,
+.nav-tabs,
+.panel-card,
+.btn,
+.btn-sm,
+.btn-xs,
+.btn-icon,
+.input-text,
+.input-select,
+.modal-box,
+.mobile-game-controls-toggle,
+.mobile-game-controls-content,
+.db-search-pane,
+.hand-container {
+  backdrop-filter: blur(0.2px) saturate(150%) url(#liquid-glass-refraction) !important;
+  -webkit-backdrop-filter: blur(0.2px) saturate(150%) !important;
+}
