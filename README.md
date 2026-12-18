@@ -73,6 +73,10 @@ La mesa usa un flujo deliberadamente simplificado, no las reglas completas de Ma
 
 La sala mantiene PeerJS por decisión del usuario: sincroniza propuestas de estado desde los clientes y no es autoritativa ni resistente a clientes manipulados. Tampoco implementa reconexión con recuperación de estado ni resolución de conflictos simultáneos. Hace falta un backend confiable para garantizar esas propiedades. La partida local no se restaura actualmente al recargar la página.
 
-## Empaquetado nativo
+## Aplicaciones Android y Windows
 
-La estructura está basada en tecnologías web y puede servir de punto de partida para Tauri o Capacitor. La configuración de empaquetado y distribución nativa aún no está incluida.
+Las releases pueden incluir un APK Android firmado y un instalador Windows `.exe`. El flujo de GitHub Actions `Build Android and Windows apps` compila ambos al publicar un tag `v*` o al ejecutarlo manualmente desde la pestaña **Actions**.
+
+Para firmar APK con la misma identidad en futuras actualizaciones, configura estos *repository secrets* en **Settings → Secrets and variables → Actions**: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. El keystore debe ser el mismo para cada versión; guárdalo fuera del repositorio y conserva una copia segura. Sin esos secretos el flujo falla antes de producir el APK.
+
+El APK se ejecuta en Android WebView y el instalador Windows usa WebView2 mediante Tauri. Ambas aplicaciones requieren internet para Scryfall, Firebase y PeerJS.
