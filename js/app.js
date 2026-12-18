@@ -29,6 +29,45 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => activateTab(btn));
 });
 
+let dockGesture = null;
+let suppressSwipeClick = false;
+let suppressSwipeClickTimer;
+
+navTabs.addEventListener('pointerdown', (event) => {
+  if (!mobileGameControlsMedia.matches || event.pointerType === 'mouse' || event.button !== 0) return;
+  dockGesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, dragging: false };
+});
+
+navTabs.addEventListener('pointermove', (event) => {
+  if (!dockGesture || dockGesture.pointerId !== event.pointerId) return;
+  const deltaX = event.clientX - dockGesture.startX;
+  const deltaY = event.clientY - dockGesture.startY;
+  if (!dockGesture.dragging && Math.abs(deltaX) > 10 && Math.abs(deltaX) > Math.abs(deltaY)) {
+    dockGesture.dragging = true;
+    suppressSwipeClick = true;
+    window.clearTimeout(suppressSwipeClickTimer);
+    suppressSwipeClickTimer = window.setTimeout(() => { suppressSwipeClick = false; }, 500);
+  }
+  if (!dockGesture.dragging) return;
+  event.preventDefault();
+  const button = document.elementFromPoint(event.clientX, event.clientY)?.closest('.tab-btn');
+  if (button && navTabs.contains(button)) activateTab(button);
+});
+
+const finishDockGesture = (event) => {
+  if (!dockGesture || dockGesture.pointerId !== event.pointerId) return;
+  dockGesture = null;
+};
+navTabs.addEventListener('pointerup', finishDockGesture);
+navTabs.addEventListener('pointercancel', finishDockGesture);
+navTabs.addEventListener('click', (event) => {
+  if (!suppressSwipeClick) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  suppressSwipeClick = false;
+  window.clearTimeout(suppressSwipeClickTimer);
+}, true);
+
 // Modal Close
 document.getElementById('modal-close').addEventListener('click', () => {
   document.getElementById('modal-overlay').classList.add('hidden');
