@@ -33,9 +33,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install build dependencies
         run: npm ci --no-fund && npm audit --audit-level=high
 
@@ -129,6 +126,10 @@ jobs:
 
       - name: Build web assets
         run: npm run build:web
+
+      - name: Generate application icon
+        shell: pwsh
+        run: python scripts/generate-app-icon.py
 
       - name: Build Tauri installer
         shell: pwsh
