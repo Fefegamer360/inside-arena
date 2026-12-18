@@ -7,15 +7,32 @@ import { Accounts } from './accounts.js?v=firebase-4';
 
 // Tab Navigation + Touch-slide selector on mobile dock
 const navTabs = document.querySelector('.nav-tabs');
+const dockActiveIndicator = navTabs.querySelector('.dock-active-indicator');
 const mobileGameControls = document.querySelector('.mobile-game-controls');
 const mobileGameControlsMedia = window.matchMedia('(max-width: 768px)');
+function syncDockActiveIndicator() {
+  if (!mobileGameControlsMedia.matches) return;
+  const activeButton = navTabs.querySelector('.tab-btn.active');
+  if (!activeButton) return;
+  const navBounds = navTabs.getBoundingClientRect();
+  const buttonBounds = activeButton.getBoundingClientRect();
+  dockActiveIndicator.style.width = `${buttonBounds.width}px`;
+  dockActiveIndicator.style.height = `${buttonBounds.height}px`;
+  dockActiveIndicator.style.transform =
+    `translate3d(${buttonBounds.left - navBounds.left - navTabs.clientLeft}px, ${buttonBounds.top - navBounds.top - navTabs.clientTop}px, 0)`;
+}
+
 const syncGameControlsForViewport = () => {
   if (!mobileGameControls) return;
   if (mobileGameControlsMedia.matches) mobileGameControls.removeAttribute('open');
   else mobileGameControls.setAttribute('open', '');
 };
 syncGameControlsForViewport();
-mobileGameControlsMedia.addEventListener('change', syncGameControlsForViewport);
+mobileGameControlsMedia.addEventListener('change', () => {
+  syncGameControlsForViewport();
+  requestAnimationFrame(syncDockActiveIndicator);
+});
+window.addEventListener('resize', () => requestAnimationFrame(syncDockActiveIndicator));
 
 function activateTab(btn) {
   if (!btn || !btn.classList.contains('tab-btn')) return;
@@ -23,7 +40,10 @@ function activateTab(btn) {
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+  syncDockActiveIndicator();
 }
+
+requestAnimationFrame(syncDockActiveIndicator);
 
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => activateTab(btn));
