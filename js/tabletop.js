@@ -725,14 +725,6 @@ export class Tabletop {
     });
   }
 
-  addScannedCardToHand(card) {
-    const uid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-    this.state.hand.push({ uid, card });
-    this.log(`${card.name} se añadió a tu mano para jugarla conforme a las reglas.`);
-    this.emitChange();
-    this.playFromHand(uid);
-  }
-
   addCardToBattlefield(card, x = 60 + Math.random() * 180, y = 60 + Math.random() * 120) {
     if (this.state.gameStarted && !this.requireTurn()) return;
     if (this.state.gameStarted && this.isInstant(card)) {

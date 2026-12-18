@@ -4,11 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Inside Arena — MTG Remote Tabletop</title>
-  <link rel="stylesheet" href="styles/main.css?v=20261218-20" />
+  <link rel="stylesheet" href="styles/main.css?v=20261218-21" />
   <!-- PeerJS for P2P WebRTC Multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
-  <!-- Tesseract.js for Camera Card OCR -->
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 </head>
 <body>
   <script>
@@ -26,7 +24,6 @@
       <span class="dock-active-indicator" aria-hidden="true"></span>
       <button class="tab-btn active" data-tab="tabletop" role="tab" aria-label="Mesa Visual" title="Mesa Visual"><span class="tab-icon" aria-hidden="true">🃏</span><span class="tab-label">Mesa Visual</span></button>
       <button class="tab-btn" data-tab="deckbuilder" role="tab" aria-label="Deck Builder" title="Deck Builder"><span class="tab-icon" aria-hidden="true">📚</span><span class="tab-label">Deck Builder</span></button>
-      <button class="tab-btn" data-tab="scanner" role="tab" aria-label="Scanner Cámara" title="Scanner Cámara"><span class="tab-icon" aria-hidden="true">📷</span><span class="tab-label">Scanner Cámara</span></button>
       <button class="tab-btn" data-tab="multiplayer" role="tab" aria-label="Sala Online" title="Sala Online"><span class="tab-icon" aria-hidden="true">🌐</span><span class="tab-label">Sala Online</span></button>
       <button class="tab-btn" data-tab="settings" role="tab" aria-label="Ajustes" title="Ajustes"><span class="tab-icon" aria-hidden="true">⚙️</span><span class="tab-label">Ajustes</span></button>
     </nav>
@@ -269,68 +266,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: SCANNER CÁMARA ==================== -->
-    <section id="tab-scanner" class="tab-panel">
-      <div class="scanner-layout">
-        <div class="scanner-camera-pane panel-card">
-          <h3>Scanner de Cartas Físicas</h3>
-          <p class="muted">Alineá el nombre de la carta con el marco y escaneá. También podés subir una foto nítida.</p>
-          <div class="video-wrapper">
-            <video id="scanner-video" autoplay playsinline></video>
-            <div class="scan-guide-box"><span>Nombre de la carta aquí</span></div>
-            <canvas id="scanner-canvas" class="hidden"></canvas>
-          </div>
-          <div class="scanner-controls">
-            <button id="btn-start-camera" class="btn primary">📷 Iniciar Cámara</button>
-            <button id="btn-scan-card" class="btn" disabled>⚡ Escanear Carta</button>
-            <button id="btn-stop-camera" class="btn" disabled>⏹️ Detener</button>
-            <label class="btn" style="display:inline-flex; align-items:center; gap:0.3rem; cursor:pointer;">
-              📸 Foto / Galería
-              <input type="file" id="scanner-file-input" accept="image/*" capture="environment" class="hidden" />
-            </label>
-          </div>
-          <details class="scanner-local-ai">
-            <summary>IA local opcional · modelos y pesos</summary>
-            <div class="scanner-ai-content">
-              <label class="scanner-ai-toggle"><input id="scanner-ai-enabled" type="checkbox" /> Complementar OCR con IA local</label>
-              <div class="scanner-ai-options">
-                <label>Modelo
-                  <select id="scanner-ai-model" class="input-select">
-                    <option value="Xenova/trocr-small-printed">TrOCR Small · más liviano</option>
-                    <option value="Xenova/trocr-base-printed">TrOCR Base · más grande</option>
-                  </select>
-                </label>
-                <label>Peso / cuantización
-                  <select id="scanner-ai-weight" class="input-select" disabled>
-                    <option value="">Detectando variantes…</option>
-                  </select>
-                </label>
-              </div>
-              <p class="muted">Q4 ocupa menos memoria; Q8 es equilibrado; FP16/FP32 usan más memoria y pueden tardar más. Las opciones dependen del modelo.</p>
-              <div class="scanner-ai-actions">
-                <button id="btn-load-local-model" class="btn" type="button">Cargar modelo</button>
-                <button id="btn-unload-local-model" class="btn" type="button">Liberar memoria</button>
-                <span id="scanner-ai-status" class="muted">La imagen se analiza en este dispositivo. La descarga inicial requiere internet y queda en caché.</span>
-              </div>
-            </div>
-          </details>
-          <div id="scanner-status" class="muted">Cámara apagada. El reconocimiento OCR se procesa en el dispositivo.</div>
-        </div>
-
-        <div class="scanner-result-pane panel-card">
-          <h3>Resultado del Escaneo</h3>
-          <form id="scanner-manual-search" class="scanner-manual-search">
-            <input id="scanner-name-input" class="input-text" type="search" placeholder="Escribí el nombre de la carta…" autocomplete="off" />
-            <button class="btn primary" type="submit">Buscar nombre</button>
-          </form>
-          <div id="scanner-result" class="scanner-result-empty">
-            Todavía no se escaneó ninguna carta.
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== TAB 4: SALA ONLINE ==================== -->
+    <!-- ==================== TAB 3: SALA ONLINE ==================== -->
     <section id="tab-multiplayer" class="tab-panel">
       <div class="mp-layout">
         <div class="panel-card account-card">
@@ -424,7 +360,7 @@
         </div>
       </div>
     </section>
-    <!-- ==================== TAB 5: AJUSTES ==================== -->
+    <!-- ==================== TAB 4: AJUSTES ==================== -->
     <section id="tab-settings" class="tab-panel">
       <div class="settings-layout">
         <header class="panel-card settings-intro">
@@ -487,6 +423,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=20261218-26"></script>
+  <script type="module" src="js/app.js?v=20261218-27"></script>
 </body>
 </html>
