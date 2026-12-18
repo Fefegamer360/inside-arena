@@ -1,5 +1,5 @@
 import { DeckBuilder } from './deckbuilder.js?v=rules-engine-1';
-import { Tabletop } from './tabletop.js?v=rules-engine-1';
+import { Tabletop } from './tabletop.js?v=rules-engine-2';
 import { Multiplayer } from './multiplayer.js?v=single-turn-1';
 import { Accounts } from './accounts.js?v=firebase-4';
 

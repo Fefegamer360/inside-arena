@@ -1088,33 +1088,51 @@ export class Tabletop {
         let dragging = false;
         let longPressed = false;
         let preview = null;
+        let moveFrame = 0;
+        let pendingPointer = null;
+        let battlefieldBounds = null;
         let longPressTimer = window.setTimeout(() => {
           longPressed = true;
           this.suppressHandClick = true;
           this.showCardDetail(item.card);
         }, 550);
 
+        const updateDragPreview = () => {
+          moveFrame = 0;
+          if (!dragging || !preview || !pendingPointer) return;
+          const position = pendingPointer;
+          pendingPointer = null;
+          if ('translate' in preview.style) {
+            preview.style.translate = `${position.x - offsetX - cardBounds.left}px ${position.y - offsetY - cardBounds.top}px`;
+          } else {
+            preview.style.left = `${position.x - offsetX}px`;
+            preview.style.top = `${position.y - offsetY}px`;
+          }
+          const overField = position.x >= battlefieldBounds.left && position.x <= battlefieldBounds.right &&
+            position.y >= battlefieldBounds.top && position.y <= battlefieldBounds.bottom;
+          battlefield.classList.toggle('drop-target', overField);
+        };
+
         const onMove = (moveEvent) => {
           if (!dragging && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 8) {
             window.clearTimeout(longPressTimer);
             longPressTimer = null;
             dragging = true;
+            battlefieldBounds = battlefield.getBoundingClientRect();
             preview = div.cloneNode(true);
             preview.classList.add('hand-card-drag-preview');
             preview.style.width = `${cardBounds.width}px`;
             preview.style.height = `${cardBounds.height}px`;
+            preview.style.left = `${cardBounds.left}px`;
+            preview.style.top = `${cardBounds.top}px`;
             preview.style.transform = 'scale(1.05) rotate(-2deg)';
             document.body.appendChild(preview);
             div.classList.add('dragging');
           }
           if (!dragging) return;
           moveEvent.preventDefault();
-          preview.style.left = `${moveEvent.clientX - offsetX}px`;
-          preview.style.top = `${moveEvent.clientY - offsetY}px`;
-          const bounds = battlefield.getBoundingClientRect();
-          const overField = moveEvent.clientX >= bounds.left && moveEvent.clientX <= bounds.right &&
-            moveEvent.clientY >= bounds.top && moveEvent.clientY <= bounds.bottom;
-          battlefield.classList.toggle('drop-target', overField);
+          pendingPointer = { x: moveEvent.clientX, y: moveEvent.clientY };
+          if (!moveFrame) moveFrame = requestAnimationFrame(updateDragPreview);
         };
 
         const finishDrag = (upEvent, cancelled = false) => {
@@ -1122,6 +1140,9 @@ export class Tabletop {
           window.removeEventListener('pointermove', onMove, true);
           window.removeEventListener('pointerup', onPointerUp, true);
           window.removeEventListener('pointercancel', onPointerCancel, true);
+          if (moveFrame) cancelAnimationFrame(moveFrame);
+          moveFrame = 0;
+          pendingPointer = null;
           div.classList.remove('dragging');
           preview?.remove();
           battlefield.classList.remove('drop-target');
@@ -1239,24 +1260,54 @@ export class Tabletop {
       // Drag & Drop
       div.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
+        div.classList.add('dragging-card');
         const bounds = bfEl.getBoundingClientRect();
         const startX = e.clientX - bounds.left - bfCard.x;
         const startY = e.clientY - bounds.top - bfCard.y;
+        const initialX = bfCard.x;
+        const initialY = bfCard.y;
+        const maxX = bfEl.clientWidth - div.offsetWidth;
+        const maxY = bfEl.clientHeight - div.offsetHeight;
+        const useCompositorTranslate = 'translate' in div.style;
         let moved = false;
+        let moveFrame = 0;
+        let pendingPointer = null;
 
-        const onMove = (ev) => {
-          const nextX = Math.max(0, Math.min(ev.clientX - bounds.left - startX, bfEl.clientWidth - div.offsetWidth));
-          const nextY = Math.max(0, Math.min(ev.clientY - bounds.top - startY, bfEl.clientHeight - div.offsetHeight));
-          moved ||= nextX !== bfCard.x || nextY !== bfCard.y;
+        const applyPosition = (point) => {
+          const nextX = Math.max(0, Math.min(point.x - bounds.left - startX, maxX));
+          const nextY = Math.max(0, Math.min(point.y - bounds.top - startY, maxY));
+          moved ||= nextX !== initialX || nextY !== initialY;
+          if (nextX === bfCard.x && nextY === bfCard.y) return;
           bfCard.x = nextX;
           bfCard.y = nextY;
-          div.style.left = `${bfCard.x}px`;
-          div.style.top = `${bfCard.y}px`;
+          if (useCompositorTranslate) {
+            div.style.translate = `${nextX - initialX}px ${nextY - initialY}px`;
+          } else {
+            div.style.left = `${nextX}px`;
+            div.style.top = `${nextY}px`;
+          }
         };
 
-        const onUp = () => {
+        const onMove = (ev) => {
+          pendingPointer = { x: ev.clientX, y: ev.clientY };
+          if (moveFrame) return;
+          moveFrame = requestAnimationFrame(() => {
+            moveFrame = 0;
+            if (!pendingPointer) return;
+            const point = pendingPointer;
+            pendingPointer = null;
+            applyPosition(point);
+          });
+        };
+
+        const onUp = (upEvent) => {
           window.removeEventListener('mousemove', onMove);
           window.removeEventListener('mouseup', onUp);
+          div.classList.remove('dragging-card');
+          if (moveFrame) cancelAnimationFrame(moveFrame);
+          moveFrame = 0;
+          pendingPointer = null;
+          applyPosition({ x: upEvent.clientX, y: upEvent.clientY });
           if (moved) {
             this.suppressBattlefieldClick = true;
             window.setTimeout(() => {

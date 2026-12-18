@@ -643,6 +643,11 @@ body {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
 }
 
+.bf-card.dragging-card,
+.hand-card-drag-preview {
+  will-change: translate;
+}
+
 .bf-card:active { cursor: grabbing; z-index: 100 !important; }
 
 .bf-card.selected {
