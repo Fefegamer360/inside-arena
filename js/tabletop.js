@@ -17,7 +17,7 @@ export class Tabletop {
     this.hasConnectedOpponent = hasConnectedOpponent;
     this.rulesEngine = null;
     this.canAct = () => this.rulesEngine
-      ? this.rulesEngine.state.priorityPlayerId === (this.getPlayerId() || 'local')
+      ? this.rulesEngine.state.activePlayerId === (this.getPlayerId() || 'local')
       : this.externalCanAct();
     this.turnControl = null;
     this.turnOrderNoticeTimer = null;
@@ -28,7 +28,6 @@ export class Tabletop {
       life: 20,
       startingLife: 20,
       counters: { poison: 0, energy: 0, tax: 0 },
-      manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
       library: [],
       hand: [],
       battlefield: [], // { uid, card, x, y, tapped, flipped, counters }
@@ -36,11 +35,6 @@ export class Tabletop {
       exile: [],
       command: [],
       turnNumber: 1,
-      phaseName: 'Fase inicial',
-      stepId: 'upkeep',
-      stepName: 'Mantenimiento',
-      priorityPlayerId: '',
-      stack: [],
       landPlayed: 0,
       gameStarted: false,
       deckLoaded: false,
@@ -55,12 +49,6 @@ export class Tabletop {
     this.contextTargetUid = null;
     this.bindUI();
     this.render();
-  }
-
-  clearManaPool() {
-    this.manaColors.forEach((color) => {
-      this.state.manaPool[color] = 0;
-    });
   }
 
   log(msg) {
@@ -81,7 +69,6 @@ export class Tabletop {
     return {
       life: this.state.life,
       counters: this.state.counters,
-      manaPool: this.state.manaPool,
       handCount: this.state.hand.length,
       libraryCount: this.state.library.length,
       battlefield: this.state.battlefield.map((permanent) => ({
@@ -100,10 +87,6 @@ export class Tabletop {
       command: publicZone(this.state.command),
       gameStarted: this.state.gameStarted,
       turnNumber: this.state.turnNumber,
-      phaseName: this.state.phaseName,
-      stepId: this.state.stepId,
-      stepName: this.state.stepName,
-      priorityPlayerId: this.state.priorityPlayerId,
       activePlayerId: this.rulesEngine?.state.activePlayerId || this.turnControl?.activePlayerId || '',
       rulesState: this.rulesEngine?.getSnapshot() || null,
     };
@@ -118,21 +101,8 @@ export class Tabletop {
   syncDisplayedRuleState() {
     if (!this.rulesEngine) return;
     const state = this.rulesEngine.state;
-    const step = this.rulesEngine.currentStep();
-    const phaseLabels = {
-      beginning: 'Fase inicial',
-      'precombat-main': 'Primera fase principal',
-      combat: 'Fase de combate',
-      'postcombat-main': 'Segunda fase principal',
-      ending: 'Fase final',
-    };
     this.state.turnNumber = state.turnNumber;
-    this.state.stepId = state.stepId;
-    this.state.stepName = step.label;
-    this.state.phaseName = phaseLabels[step.phase];
-    this.state.priorityPlayerId = state.priorityPlayerId;
     this.state.landPlayed = state.landPlays[this.getPlayerId() || 'local'] || 0;
-    this.state.stack = state.stack;
   }
 
   applyEngineEvents(events = []) {
@@ -140,7 +110,6 @@ export class Tabletop {
     for (const event of events) {
       if (event.playerId && event.playerId !== localPlayerId) continue;
       if (event.type === 'untap') {
-        this.clearManaPool();
         this.state.landPlayed = 0;
         this.state.turnStartedDraw = false;
         this.state.battlefield.forEach((card) => {
@@ -151,8 +120,6 @@ export class Tabletop {
           card.damageMarked = 0;
         });
         this.log('Comienza tu turno: tus permanentes se enderezan automáticamente.');
-      } else if (event.type === 'empty-mana') {
-        this.clearManaPool();
       } else if (event.type === 'draw') {
         this.drawOneCard();
       } else if (event.type === 'draw-skipped') {
@@ -160,8 +127,6 @@ export class Tabletop {
         this.log('El jugador inicial no roba en su primer turno.');
       } else if (event.type === 'cleanup') {
         this.cleanupTurn();
-      } else if (event.type === 'resolve-stack') {
-        this.resolveStackObject(event.item);
       }
     }
     this.syncDisplayedRuleState();
@@ -221,7 +186,6 @@ export class Tabletop {
     document.getElementById('btn-untap-all').addEventListener('click', () => this.untapAll());
     document.getElementById('btn-create-token').addEventListener('click', () => this.createToken());
     document.getElementById('btn-end-turn')?.addEventListener('click', () => this.endTurn());
-    document.getElementById('btn-resolve-required')?.addEventListener('click', () => this.resolvePendingAction());
     document.getElementById('btn-play-selected')?.addEventListener('click', () => {
       if (this.selectedHandUid) this.playFromHand(this.selectedHandUid);
     });
@@ -274,7 +238,13 @@ export class Tabletop {
   }
 
   requireTurn(message = 'Espera a que sea tu turno.') {
-    if (!this.state.gameStarted || this.canAct()) return true;
+    if (!this.state.gameStarted || this.canAct()) {
+      if (this.rulesEngine?.state.turnClosed) {
+        this.log('Ya no puedes realizar acciones este turno. Termina el turno para continuar.');
+        return false;
+      }
+      return true;
+    }
     this.log(message);
     this.emitChange();
     return false;
@@ -307,11 +277,6 @@ export class Tabletop {
     return typeLine.includes('instant') || typeLine.includes('instantáneo');
   }
 
-  hasFlash(card) {
-    return Array.isArray(card.keywords) &&
-      card.keywords.some((keyword) => ['flash', 'destello'].includes(keyword.toLocaleLowerCase()));
-  }
-
   getLandManaColors(card) {
     if (!this.isLand(card)) return [];
     if (Array.isArray(card.produced_mana)) {
@@ -332,61 +297,15 @@ export class Tabletop {
       .map(([, color]) => color);
   }
 
-  tapLandForMana(bfCard) {
-    if (!this.isLand(bfCard.card)) return false;
-    if (this.state.gameStarted && !this.canAct()) {
-      this.log('Necesitas tener prioridad para producir maná.');
+  togglePermanentTap(permanent) {
+    if (!this.requireTurn('Solo puedes girar permanentes durante tu turno.')) return false;
+    if (permanent.attacking || permanent.blocking) {
+      this.log('No puedes girar o enderezar una criatura mientras participa en combate.');
       return false;
     }
-    if (bfCard.tapped) {
-      this.log(`${bfCard.card.name} ya está girada y no puede producir maná.`);
-      return false;
-    }
-    const colors = this.getLandManaColors(bfCard.card);
-    if (colors.length === 0) {
-      this.log(`Scryfall no informa qué maná produce ${bfCard.card.name}.`);
-      return false;
-    }
-    if (colors.length > 1) {
-      this.showManaColorChoice(bfCard, colors);
-      return true;
-    }
-    this.addManaFromLand(bfCard, colors[0]);
-    return true;
-  }
-
-  addManaFromLand(bfCard, color) {
-    if (this.state.gameStarted && !this.canAct()) {
-      this.log('Necesitas tener prioridad para producir maná.');
-      return false;
-    }
-    if (bfCard.tapped || !this.getLandManaColors(bfCard.card).includes(color)) return false;
-    bfCard.tapped = true;
-    this.state.manaPool[color] = (this.state.manaPool[color] || 0) + 1;
-    this.log(`${bfCard.card.name} se giró y agregó {${color}} a tu reserva.`);
+    permanent.tapped = !permanent.tapped;
     this.emitChange();
     return true;
-  }
-
-  showManaColorChoice(bfCard, colors) {
-    const overlay = document.getElementById('modal-overlay');
-    const title = document.getElementById('modal-title');
-    const body = document.getElementById('modal-body');
-    title.textContent = `Elige el maná que produce ${bfCard.card.name}`;
-    body.replaceChildren();
-    const colorNames = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde', C: 'Incoloro' };
-    colors.forEach((color) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn mana-choice';
-      button.textContent = colorNames[color] || color;
-      button.addEventListener('click', () => {
-        this.addManaFromLand(bfCard, color);
-        overlay.classList.add('hidden');
-      });
-      body.appendChild(button);
-    });
-    overlay.classList.remove('hidden');
   }
 
   showCardDetail(card) {
@@ -416,11 +335,6 @@ export class Tabletop {
     const cost = card.mana_cost || '';
     const symbols = [...cost.matchAll(/\{([^}]+)\}/g)].map((match) => match[1].toUpperCase());
     const available = [];
-    for (const color of this.manaColors) {
-      for (let count = 0; count < this.state.manaPool[color]; count += 1) {
-        available.push({ colors: [color], landUid: null });
-      }
-    }
     for (const permanent of this.state.battlefield) {
       const colors = this.getLandManaColors(permanent.card);
       if (colors.length && !permanent.tapped) available.push({ colors, landUid: permanent.uid });
@@ -506,13 +420,13 @@ export class Tabletop {
       return false;
     }
     for (const unit of plan) {
-      if (!unit.landUid) continue;
       const source = this.state.battlefield.find((permanent) => permanent.uid === unit.landUid);
       if (!source || source.tapped) return false;
-      source.tapped = true;
-      this.state.manaPool[unit.color] += 1;
     }
-    for (const unit of plan) this.state.manaPool[unit.color] -= 1;
+    for (const unit of plan) {
+      const source = this.state.battlefield.find((permanent) => permanent.uid === unit.landUid);
+      source.tapped = true;
+    }
     return true;
   }
 
@@ -529,11 +443,6 @@ export class Tabletop {
     this.state.exile = [];
     this.state.command = [];
     this.state.turnNumber = 1;
-    this.state.phaseName = 'Fase inicial';
-    this.state.stepId = 'upkeep';
-    this.state.stepName = 'Mantenimiento';
-    this.state.priorityPlayerId = '';
-    this.state.stack = [];
     this.state.landPlayed = 0;
     this.state.gameStarted = false;
     this.state.deckLoaded = true;
@@ -544,8 +453,6 @@ export class Tabletop {
     this.state.bottomingHand = false;
     this.state.selectedBottomUids = [];
     this.state.turnStartedDraw = false;
-    this.clearManaPool();
-
     deck.cards.forEach((entry) => {
       for (let i = 0; i < entry.qty; i++) {
         this.state.library.push({
@@ -572,7 +479,7 @@ export class Tabletop {
 
   drawCards(count = 1) {
     if (count !== 7) {
-      this.log('El robo normal se resuelve automáticamente en el paso de robar.');
+      this.log('Robas automáticamente al comenzar tu turno.');
       this.emitChange();
       return;
     }
@@ -724,46 +631,17 @@ export class Tabletop {
     }
 
     const playerId = this.getPlayerId() || 'local';
-    const result = this.rulesEngine.passPriority(playerId);
+    const result = this.rulesEngine.finishTurn(playerId);
     if (!result.accepted) {
       this.log(result.reason);
       this.emitChange();
       return;
     }
 
-    if (result.resolved) {
-      this.log(`Se resolvió ${result.resolved.card?.name || result.resolved.name || 'un objeto de la pila'}.`);
-    }
-    let events = result.events || [];
-    if (this.rulesEngine.state.stepId === 'cleanup') {
-      events = this.rulesEngine.finishCleanup()?.events || events;
-    }
-    this.applyEngineEvents(events);
+    this.applyEngineEvents(result.events || []);
     this.syncDisplayedRuleState();
+    this.log(`Terminaste tu turno. Ahora juega ${this.rulesEngine.state.activePlayerId}.`);
     this.emitChange();
-  }
-
-  resolvePendingAction() {
-    const pending = this.rulesEngine?.state.pendingMandatoryActions[0];
-    if (!pending) return;
-    if (pending.type === 'combat-damage') {
-      this.log('Confirma que ya asignaste manualmente el daño y moviste las criaturas destruidas.');
-    }
-    if (!this.rulesEngine.resolveMandatoryAction(pending.id, this.getPlayerId() || 'local')) return;
-    this.emitChange();
-  }
-
-  resolveStackObject(item) {
-    if (!item || item.controllerId !== (this.getPlayerId() || 'local')) return;
-    const card = item.card;
-    if (!card) return;
-    const typeLine = (card.type_line || '').toLocaleLowerCase();
-    if (this.isInstant(card) || /\b(sorcery|conjuro)\b/.test(typeLine)) {
-      this.state.graveyard.push({ uid: item.cardUid, card });
-      return;
-    }
-    this.createBattlefieldPermanent(card, null, null, item.cardUid);
-    this.checkStateBasedActions();
   }
 
   drawOneCard() {
@@ -856,10 +734,7 @@ export class Tabletop {
   }
 
   addCardToBattlefield(card, x = 60 + Math.random() * 180, y = 60 + Math.random() * 120) {
-    if (this.state.gameStarted && !this.canAct() && !this.isInstant(card) && !this.hasFlash(card)) {
-      this.log('Fuera de tu turno solo puedes jugar instantáneos o cartas con destello.');
-      return;
-    }
+    if (this.state.gameStarted && !this.requireTurn()) return;
     if (this.state.gameStarted && this.isInstant(card)) {
       this.state.graveyard.push({
         uid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
@@ -951,21 +826,22 @@ export class Tabletop {
       this.emitChange();
       return;
     }
-    const [item] = this.state.hand.splice(idx, 1);
-    if (this.selectedHandUid === uid) this.selectedHandUid = null;
     const actionId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-    const result = this.rulesEngine.putOnStack(playerId, {
-      kind: 'spell',
-      card: item.card,
-      cardUid: item.uid,
-    }, actionId);
+    const result = this.rulesEngine.playNonLandCard(playerId, card, actionId);
     if (!result.legal) {
-      this.state.hand.splice(idx, 0, item);
       this.log(result.reason);
       this.emitChange();
       return;
     }
-    this.log(`Lanzaste ${item.card.name}; está en la pila.`);
+    const [item] = this.state.hand.splice(idx, 1);
+    if (this.selectedHandUid === uid) this.selectedHandUid = null;
+    const typeLine = (item.card.type_line || '').toLocaleLowerCase();
+    if (this.isInstant(item.card) || /\b(sorcery|conjuro)\b/.test(typeLine)) {
+      this.state.graveyard.push(item);
+    } else {
+      this.createBattlefieldPermanent(item.card, position?.x, position?.y, item.uid);
+    }
+    this.log(`Jugaste ${item.card.name}; las tierras necesarias se giraron automáticamente.`);
     this.syncDisplayedRuleState();
     this.emitChange();
   }
@@ -974,10 +850,7 @@ export class Tabletop {
     const idx = this.state.battlefield.findIndex((c) => c.uid === this.contextTargetUid);
     if (idx === -1) return;
     const bfCard = this.state.battlefield[idx];
-    if (!this.canAct() && !(action === 'tap' && this.isLand(bfCard.card))) {
-      this.log('Fuera de tu turno solo puedes jugar instantáneos o cartas con destello.');
-      return;
-    }
+    if (!this.requireTurn()) return;
 
     switch (action) {
       case 'tap':
@@ -985,11 +858,7 @@ export class Tabletop {
           this.log('No puedes girar o enderezar una criatura mientras participa en combate.');
           break;
         }
-        if (this.isLand(bfCard.card)) {
-          this.tapLandForMana(bfCard);
-          return;
-        }
-        this.log('Los permanentes se enderezan automáticamente al comenzar tu turno.');
+        bfCard.tapped = !bfCard.tapped;
         break;
       case 'flip':
         bfCard.flipped = !bfCard.flipped;
@@ -1027,13 +896,7 @@ export class Tabletop {
   }
 
   toggleAttack(bfCard) {
-    if (!this.rulesEngine ||
-      this.rulesEngine.state.stepId !== 'declare-attackers' ||
-      this.rulesEngine.state.activePlayerId !== (this.getPlayerId() || 'local') ||
-      !this.canAct()) {
-      this.log('Solo puedes declarar atacantes durante tu paso de declarar atacantes y con prioridad.');
-      return;
-    }
+    if (!this.requireTurn()) return;
     if (bfCard.attacking) {
       bfCard.attacking = false;
       bfCard.tapped = false;
@@ -1066,10 +929,9 @@ export class Tabletop {
 
   toggleBlock(bfCard) {
     if (!this.rulesEngine ||
-      this.rulesEngine.state.stepId !== 'declare-blockers' ||
       this.rulesEngine.state.activePlayerId === (this.getPlayerId() || 'local') ||
-      !this.canAct()) {
-      this.log('Solo puedes declarar bloqueadoras durante el paso de declarar bloqueadores y con prioridad.');
+      this.rulesEngine.state.turnClosed) {
+      this.log('Solo el jugador que no está en turno puede declarar bloqueadoras.');
       return;
     }
     const typeLine = (bfCard.card.type_line || '').toLowerCase();
@@ -1127,18 +989,11 @@ export class Tabletop {
   }
 
   render() {
-    const turnNumberEl = document.getElementById('turn-number');
-    const phaseNameEl = document.getElementById('phase-name');
-    const stepNameEl = document.getElementById('step-name');
-    const priorityStatusEl = document.getElementById('priority-status');
-    if (turnNumberEl) turnNumberEl.textContent = this.state.turnNumber;
-    if (phaseNameEl) phaseNameEl.textContent = this.state.phaseName;
-    if (stepNameEl) stepNameEl.textContent = this.state.stepName;
     const isMyTurn = !this.state.gameStarted || this.canAct();
     const canDrawForTurn = false;
     const drawButton = document.getElementById('btn-draw-card');
     const mobileDrawButton = document.getElementById('mobile-deck-draw');
-    const drawButtonTitle = 'La carta del turno se roba automáticamente en el paso de robar.';
+    const drawButtonTitle = 'La carta del turno se roba automáticamente al comenzar tu turno.';
     if (drawButton) {
       drawButton.disabled = !canDrawForTurn;
       drawButton.title = drawButtonTitle;
@@ -1177,7 +1032,7 @@ export class Tabletop {
         : openingHandAvailable
         ? `Mano inicial: ${this.state.hand.length} cartas. Puedes conservarla o hacer Mulligan.`
         : this.state.gameStarted
-          ? (isMyTurn ? 'Tu turno.' : 'Espera tu turno; puedes lanzar instantáneos o cartas con destello.')
+          ? (isMyTurn ? 'Tu turno.' : 'Espera tu turno.')
           : 'Reparte tu mano inicial de siete cartas.';
     }
     document.getElementById('btn-shuffle-library').disabled = this.state.gameStarted && !isMyTurn;
@@ -1186,34 +1041,10 @@ export class Tabletop {
     document.querySelectorAll('[data-counter], #life-minus-5, #life-minus-1, #life-plus-1, #life-plus-5')
       .forEach((button) => { button.disabled = this.state.gameStarted && !isMyTurn; });
     const endTurnButton = document.getElementById('btn-end-turn');
-    const resolveRequiredButton = document.getElementById('btn-resolve-required');
-    const turnStatus = document.getElementById('turn-status');
-    const pendingAction = this.rulesEngine?.state.pendingMandatoryActions[0];
-    if (turnStatus) {
-      turnStatus.textContent = !this.state.gameStarted
-        ? 'Preparando partida'
-        : pendingAction
-          ? 'Acción obligatoria pendiente'
-        : isMyTurn
-          ? 'Tienes prioridad'
-          : 'Esperando prioridad';
-    }
-    if (priorityStatusEl) {
-      priorityStatusEl.textContent = this.rulesEngine
-        ? this.rulesEngine.state.stack.length
-          ? `Pila: ${this.rulesEngine.state.stack.length}`
-          : `Prioridad: ${this.rulesEngine.state.priorityPlayerId === (this.getPlayerId() || 'local') ? 'tú' : 'oponente'}`
-        : 'Esperando jugadores';
-    }
-    if (resolveRequiredButton) {
-      resolveRequiredButton.hidden = !pendingAction;
-      resolveRequiredButton.disabled = !pendingAction || !isMyTurn;
-      if (pendingAction) resolveRequiredButton.textContent = pendingAction.label;
-    }
     if (endTurnButton) {
-      endTurnButton.disabled = !this.state.gameStarted || !this.rulesEngine || !isMyTurn || Boolean(pendingAction);
-      endTurnButton.textContent = pendingAction ? 'Acción pendiente' : 'Pasar prioridad';
-      endTurnButton.title = 'Pasar prioridad; la fase avanza cuando todos pasan y la pila está vacía.';
+      endTurnButton.disabled = !this.state.gameStarted || !this.rulesEngine || !isMyTurn;
+      endTurnButton.textContent = 'Terminar turno';
+      endTurnButton.title = 'Termina tu turno; el siguiente jugador endereza sus permanentes y roba.';
     }
 
     document.getElementById('player-life').textContent = this.state.life;
@@ -1224,17 +1055,6 @@ export class Tabletop {
     document.getElementById('player-poison-glance').textContent = this.state.counters.poison;
     document.getElementById('player-energy-glance').textContent = this.state.counters.energy;
     document.getElementById('player-tax-glance').textContent = this.state.counters.tax;
-    this.manaColors.forEach((color) => {
-      const value = document.querySelector(`[data-mana="${color}"] strong`);
-      if (value) {
-        value.textContent = this.state.manaPool[color];
-        value.parentElement.setAttribute(
-          'aria-label',
-          `Maná ${value.parentElement.dataset.manaLabel}: ${this.state.manaPool[color]}`,
-        );
-      }
-    });
-
     document.getElementById('count-library').textContent = this.state.library.length;
     const mobileLibraryCount = document.getElementById('mobile-count-library');
     if (mobileLibraryCount) mobileLibraryCount.textContent = this.state.library.length;
@@ -1244,8 +1064,6 @@ export class Tabletop {
     document.getElementById('count-hand').textContent = this.state.hand.length;
     document.getElementById('local-battlefield-count').textContent =
       `${this.state.battlefield.length} permanente${this.state.battlefield.length === 1 ? '' : 's'}`;
-    this.renderStack();
-
     // Render Hand
     const handEl = document.getElementById('player-hand');
     const playSelectedButton = document.getElementById('btn-play-selected');
@@ -1260,8 +1078,7 @@ export class Tabletop {
       const div = document.createElement('div');
       div.className = 'hand-card draggable-card';
       if (item.uid === this.selectedHandUid) div.classList.add('selected');
-      if (this.state.gameStarted && !isMyTurn &&
-        !this.isInstant(item.card) && !this.hasFlash(item.card)) {
+      if (this.state.gameStarted && !isMyTurn) {
         div.classList.add('not-playable-offturn');
       }
       div.draggable = false;
@@ -1391,30 +1208,20 @@ export class Tabletop {
             this.render();
             return;
           }
-          if (this.isLand(bfCard.card)) this.tapLandForMana(bfCard);
-          else if (this.requireTurn('Solo puedes girar permanentes con prioridad.')) {
-            if (bfCard.attacking || bfCard.blocking) {
-              this.log('No puedes girar una criatura que participa en combate.');
-            } else {
-              bfCard.tapped = !bfCard.tapped;
-              this.emitChange();
-            }
-          }
+          this.togglePermanentTap(bfCard);
           return;
         }
-        if (this.isLand(bfCard.card)) this.tapLandForMana(bfCard);
+        if (this.isLand(bfCard.card)) this.togglePermanentTap(bfCard);
       });
       div.addEventListener('dblclick', () => {
         if (window.matchMedia('(max-width: 768px)').matches) return;
         if (!this.requireTurn('Solo puedes cambiar permanentes durante tu turno.')) return;
-        if (this.isLand(bfCard.card)) return;
         if (bfCard.attacking || bfCard.blocking) {
           this.log('Quita primero la criatura del combate desde el menú contextual.');
           this.emitChange();
           return;
         }
-        bfCard.tapped = !bfCard.tapped;
-        this.emitChange();
+        this.togglePermanentTap(bfCard);
       });
 
       div.addEventListener('contextmenu', (e) => {
@@ -1475,26 +1282,4 @@ export class Tabletop {
     });
   }
 
-  renderStack() {
-    const stack = this.rulesEngine?.state.stack || [];
-    const stackCards = document.getElementById('stack-cards');
-    const stackCount = document.getElementById('stack-count');
-    stackCards.replaceChildren();
-    stackCount.textContent = stack.length ? `${stack.length} objeto${stack.length === 1 ? '' : 's'}` : 'Vacía';
-    [...stack].reverse().forEach((item, index) => {
-      const card = item.card;
-      const entry = document.createElement('div');
-      entry.className = `stack-card${index === 0 ? ' stack-top' : ''}`;
-      if (card?.image) {
-        const image = document.createElement('img');
-        image.src = card.image;
-        image.alt = card.name || 'Hechizo';
-        entry.appendChild(image);
-      }
-      const label = document.createElement('span');
-      label.textContent = `${card?.name || item.name || 'Habilidad'}${index === 0 ? ' · arriba' : ''}`;
-      entry.appendChild(label);
-      stackCards.appendChild(entry);
-    });
-  }
 }

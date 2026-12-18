@@ -8,7 +8,6 @@ function createTabletop() {
   const tabletop = Object.create(Tabletop.prototype);
   tabletop.manaColors = colors;
   tabletop.state = {
-    manaPool: Object.fromEntries(colors.map((color) => [color, 0])),
     battlefield: [],
   };
   tabletop.log = () => {};
@@ -38,11 +37,38 @@ test('finds a valid payment using each source once', () => {
   assert.deepEqual(new Set(plan.map((unit) => unit.color)), new Set(['U', 'G']));
 });
 
-test('pays X only for the chosen value and rejects unsupported snow symbols', () => {
+test('pays only from untapped lands and rejects unsupported snow symbols', () => {
   const tabletop = createTabletop();
-  tabletop.state.manaPool.G = 3;
+  tabletop.state.battlefield = Array.from({ length: 3 }, (_, index) => ({
+    uid: `forest-${index}`,
+    tapped: false,
+    card: { type_line: 'Land', produced_mana: ['G'] },
+  }));
   assert.equal(tabletop.getManaPaymentPlan({ mana_cost: '{X}{G}' }, 2).length, 3);
   assert.equal(tabletop.getManaPaymentPlan({ mana_cost: '{S}' }), null);
+  tabletop.state.battlefield[0].tapped = true;
+  assert.equal(tabletop.getManaPaymentPlan({ mana_cost: '{X}{G}' }, 2), null);
+});
+
+test('automatically taps each selected land when paying a spell cost', () => {
+  const tabletop = createTabletop();
+  tabletop.state.battlefield = [
+    { uid: 'island', tapped: false, card: { type_line: 'Land', produced_mana: ['U'] } },
+    { uid: 'forest', tapped: false, card: { type_line: 'Land', produced_mana: ['G'] } },
+  ];
+  assert.equal(tabletop.payManaCost({ mana_cost: '{U}{G}' }), true);
+  assert.deepEqual(tabletop.state.battlefield.map((land) => land.tapped), [true, true]);
+});
+
+test('does not tap any lands when the full cost cannot be paid', () => {
+  const tabletop = createTabletop();
+  tabletop.state.battlefield = [{
+    uid: 'forest',
+    tapped: false,
+    card: { type_line: 'Land', produced_mana: ['G'] },
+  }];
+  assert.equal(tabletop.payManaCost({ mana_cost: '{G}{U}' }), false);
+  assert.equal(tabletop.state.battlefield[0].tapped, false);
 });
 
 test('London mulligans redraw seven before selecting cards to bottom', () => {

@@ -17,7 +17,7 @@ const RULES_SECTIONS = [
     html: `
       <h2>Tipos de cartas</h2>
       <h4>Tierras</h4>
-      <p>Proporcionan maná para lanzar hechizos. Puedes jugar <strong>una tierra por turno</strong> durante tu fase principal. Se enderezan al comienzo de cada uno de tus turnos.</p>
+      <p>Proporcionan el maná que la mesa usa para pagar cartas. Puedes jugar <strong>una tierra por turno</strong>; las tierras usadas para pagar se giran automáticamente y se enderezan al comenzar tu próximo turno.</p>
       <ul>
         <li><strong>Llanura:</strong> Maná blanco (W)</li>
         <li><strong>Isla:</strong> Maná azul (U)</li>
@@ -27,42 +27,26 @@ const RULES_SECTIONS = [
       </ul>
       <h4>Hechizos y Permanentes</h4>
       <ul>
-        <li><strong>Criaturas:</strong> Permanentes que atacan a tus oponentes/planeswalkers y bloquean ataques. Se lanzan en tu fase principal.</li>
-        <li><strong>Artefactos y Encantamientos:</strong> Permanentes (objetos mágicos o auras/efectos continuos). Se lanzan en tu fase principal.</li>
-        <li><strong>Conjuros:</strong> Hechizos de un solo uso que van al cementerio tras resolverse. Solo en tu fase principal.</li>
-        <li><strong>Instantáneos:</strong> Hechizos que puedes lanzar <strong>casi en cualquier momento</strong>, incluso en el turno del oponente o en respuesta a otro hechizo.</li>
+        <li><strong>Criaturas:</strong> Permanentes que pueden atacar y bloquear.</li>
+        <li><strong>Artefactos y Encantamientos:</strong> Permanentes con efectos propios.</li>
+        <li><strong>Conjuros e instantáneos:</strong> Hechizos de un solo uso que van al cementerio al jugarse.</li>
         <li><strong>Planeswalkers:</strong> Poderosos aliados con habilidades de lealtad que luchan a tu lado.</li>
       </ul>
+      <p>En esta mesa simplificada, todas las cartas se juegan durante tu turno y solo si tienes tierras enderezadas suficientes para pagar su coste.</p>
     `,
   },
   {
     id: 'turno',
     title: '3. Partes de un turno',
     html: `
-      <h2>Partes de un turno</h2>
-      <h4>1. Fase inicial</h4>
+      <h2>Turnos simplificados</h2>
       <ul>
-        <li><strong>Paso de enderezar:</strong> Vuelve a poner al derecho todas tus cartas giradas.</li>
-        <li><strong>Paso de mantenimiento:</strong> Se disparan habilidades de inicio de turno.</li>
-        <li><strong>Paso de robar:</strong> Roba una carta de tu biblioteca.</li>
+        <li>Al comenzar tu turno, tus permanentes se enderezan y robas una carta. El jugador inicial no roba en su primer turno.</li>
+        <li>Puedes jugar una tierra y luego jugar cartas en cualquier orden; la mesa gira automáticamente las tierras enderezadas necesarias para pagar.</li>
+        <li>Si juegas una tierra después de haber jugado otra carta, no podrás realizar más acciones ese turno.</li>
+        <li>Usa <strong>Terminar turno</strong> para pasar directamente al siguiente jugador.</li>
       </ul>
-      <h4>2. Fase principal</h4>
-      <p>Puedes jugar una tierra de tu mano y lanzar criaturas, conjuros, artefactos, encantamientos y planeswalkers.</p>
-      <h4>3. Fase de combate</h4>
-      <ul>
-        <li><strong>Inicio del combate</strong></li>
-        <li><strong>Declarar atacantes:</strong> Gira las criaturas con las que atacas (no pueden atacar si entraron este turno, salvo que tengan <em>prisa</em>).</li>
-        <li><strong>Declarar bloqueadoras:</strong> El defensor elige qué criaturas enderezadas bloquean a cada atacante (bloquear no gira a la criatura).</li>
-        <li><strong>Daño de combate:</strong> Atacantes y bloqueadoras se hacen daño igual a su fuerza. Si una criatura recibe daño igual o mayor a su resistencia en un turno, es destruida. Las no bloqueadas hacen daño al jugador defensor.</li>
-        <li><strong>Final del combate</strong></li>
-      </ul>
-      <h4>4. Fase principal (de nuevo)</h4>
-      <p>Puedes jugar una tierra (si aún no jugaste una este turno) y lanzar más hechizos.</p>
-      <h4>5. Fase de finalización</h4>
-      <ul>
-        <li><strong>Paso final</strong></li>
-        <li><strong>Paso de limpieza:</strong> Las criaturas heridas en el campo de batalla se curan.</li>
-      </ul>
+      <p>La mesa no usa fases ni permite lanzar cartas durante el turno rival. El combate y los efectos de Oracle aún no se resuelven automáticamente.</p>
     `,
   },
   {
@@ -70,8 +54,7 @@ const RULES_SECTIONS = [
     title: '4. Responder y la Pila',
     html: `
       <h2>Responder y la Pila</h2>
-      <p>Cuando lanzas un hechizo, no se resuelve de inmediato: espera en <strong>la pila</strong>. Cada jugador tiene oportunidad de lanzar un instantáneo o activar una habilidad en respuesta.</p>
-      <p>Cuando nadie hace nada más, <strong>el último hechizo o habilidad agregado a la pila se resuelve primero</strong> (LIFO).</p>
+      <p>La versión simplificada de la mesa no implementa respuestas ni una pila interactiva: las cartas jugadas se mueven inmediatamente a su zona correspondiente.</p>
     `,
   },
   {

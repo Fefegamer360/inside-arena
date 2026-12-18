@@ -256,63 +256,6 @@ body {
   gap: 0.35rem;
 }
 
-.mana-pool-panel {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.65rem;
-}
-
-.mana-pool {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.mana-pool > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.12rem;
-  min-width: 34px;
-  padding: 0.14rem 0.25rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-card);
-  font-size: 0.75rem;
-  text-align: center;
-}
-
-.mana-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  padding: 2px;
-  border-radius: 50%;
-  color: #151515;
-  fill: currentColor;
-}
-
-.mana-icon-w { background: #f1d34b; }
-.mana-icon-u { background: #2597d1; }
-.mana-icon-b { background: #969ba0; }
-.mana-icon-r { background: #ed2929; }
-.mana-icon-g { background: #2ac34b; }
-.mana-icon-c { background: #858b91; }
-
-.mana-icon-w path {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 1.8;
-}
-
-.mana-icon-w circle { fill: currentColor; }
-.mana-icon-b .mana-icon-cutout { fill: #969ba0; }
-
-.mana-pool strong {
-  color: var(--text);
-}
-
 .mini-counter {
   display: flex;
   justify-content: space-between;
@@ -356,52 +299,18 @@ body {
 }
 
 .turn-controls {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  display: flex;
   align-items: center;
-  gap: 0.75rem;
+  justify-content: center;
   flex: 0 0 auto;
   padding: 0.4rem 0.55rem;
 }
 
-.turn-controls > div {
-  display: flex;
-  align-items: baseline;
-  gap: 0.35rem;
-}
-
 .turn-controls .turn-actions {
-  justify-content: flex-end;
-  gap: 0.35rem;
-}
-
-.turn-controls .turn-mana {
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.turn-mana .mana-pool {
-  flex-wrap: nowrap;
-}
-
-.turn-priority {
-  min-width: 90px;
+  width: 100%;
   justify-content: center;
-}
-
-.priority-indicator {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0.25rem 0.55rem;
-  border: 1px solid rgba(123, 205, 157, 0.34);
-  border-radius: 999px;
-  color: #b7e9c7;
-  background: rgba(57, 118, 79, 0.18);
-  font-size: 0.76rem;
-  font-weight: 750;
-  white-space: nowrap;
+  gap: 0.35rem;
 }
 
 .local-field-label {
@@ -438,66 +347,6 @@ body {
   min-width: 0;
   padding: 0.35rem 0.5rem;
   font-size: 0.75rem;
-}
-
-.stack-zone {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-height: 54px;
-  max-height: 100px;
-  padding: 0.35rem 0.55rem;
-  overflow: hidden;
-  border: 1px solid rgba(183, 142, 84, 0.38);
-  border-radius: 10px;
-  background: linear-gradient(110deg, rgba(91, 62, 31, 0.26), rgba(20, 25, 30, 0.8));
-}
-
-.stack-heading {
-  display: grid;
-  flex: 0 0 72px;
-  gap: 0.1rem;
-  font-size: 0.78rem;
-}
-
-.stack-cards {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-width: 0;
-  overflow-x: auto;
-}
-
-.stack-card {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 220px;
-  padding: 0.22rem 0.38rem;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: rgba(8, 12, 17, 0.74);
-  color: var(--text-muted);
-  font-size: 0.7rem;
-}
-
-.stack-card.stack-top {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.stack-card img {
-  width: 28px;
-  aspect-ratio: 5 / 7;
-  object-fit: cover;
-  border-radius: 3px;
-}
-
-.stack-card span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .starting-life-row {
@@ -596,11 +445,6 @@ body {
   flex-wrap: wrap;
   gap: 0.35rem 0.75rem;
   align-items: center;
-}
-
-.opp-mana {
-  color: var(--text-muted);
-  font-size: 0.74rem;
 }
 
 .opponent-public-zones {
@@ -1971,35 +1815,17 @@ body {
   }
 
   .turn-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 0.25rem 0.5rem;
+    justify-content: center;
     padding: 0.45rem 0.55rem;
     border-radius: 12px;
   }
 
-  .turn-controls > div:first-child {
-    display: flex;
-    align-items: baseline;
-    gap: 0.35rem;
-    min-width: 0;
-    font-size: 0.78rem;
-  }
-  .turn-controls > div:first-child .muted:first-child,
-  .turn-controls > div:first-child #turn-status,
-  .turn-controls .turn-phase,
-  .turn-controls .turn-mana { display: none; }
-  .turn-controls .turn-priority { grid-column: 1; justify-content: flex-start; min-width: 0; }
-  .turn-priority .priority-indicator { font-size: 0.7rem; }
-  .opp-mana { display: none; }
-
   .turn-controls .turn-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    justify-content: flex-end;
-    gap: 0.25rem;
+    justify-content: center;
   }
-  .turn-controls .turn-actions .btn-sm { min-height: 36px; padding: 0.35rem 0.6rem; }
+  .turn-controls .turn-actions .btn { width: 100%; max-width: 320px; min-height: 40px; }
 
   .opponent-bar { min-width: 0; max-height: 112px; overflow-y: auto; padding: 0.3rem 0.45rem; border-radius: 11px; }
   .opponent-bar:not(.has-opponents) {
@@ -2030,10 +1856,6 @@ body {
   .own-zones-strip { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; }
   .own-zones-strip::-webkit-scrollbar { display: none; }
   .own-zones-strip .zone-pill { flex: 0 0 auto; padding: 0.28rem 0.4rem; font-size: 0.64rem; }
-  .stack-zone { min-height: 36px; max-height: 52px; gap: 0.3rem; padding: 0.2rem 0.35rem; }
-  .stack-heading { flex-basis: 48px; font-size: 0.64rem; }
-  .stack-card { font-size: 0.62rem; }
-  .stack-card img { width: 22px; }
 
   .battlefield {
     min-height: 0;

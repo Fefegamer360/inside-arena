@@ -144,17 +144,6 @@ function renderSelectedOpponent() {
   document.getElementById('opp-energy-count').textContent = opponent.counters?.energy ?? 0;
   document.getElementById('opp-tax-count').textContent = opponent.counters?.tax ?? 0;
   document.getElementById('opp-turn').textContent = opponent.turnNumber ?? 1;
-  document.getElementById('opp-phase').textContent =
-    [opponent.phaseName, opponent.stepName].filter(Boolean).join(' · ') || '—';
-  document.getElementById('opp-priority').textContent = !opponent.priorityPlayerId
-    ? 'Esperando prioridad'
-    : opponent.priorityPlayerId === opponent.peerId
-      ? 'El oponente tiene prioridad'
-      : 'Tienes prioridad';
-  const mana = opponent.manaPool || {};
-  document.getElementById('opp-mana').textContent = ['W', 'U', 'B', 'R', 'G', 'C']
-    .map((color) => `${color} ${mana[color] ?? 0}`)
-    .join(' · ');
   const battlefield = Array.isArray(opponent.battlefield) ? opponent.battlefield : [];
   const graveyard = Array.isArray(opponent.graveyard) ? opponent.graveyard : [];
   const exile = Array.isArray(opponent.exile) ? opponent.exile : [];
