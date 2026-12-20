@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Inside Arena native build tooling",
   "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
     "build:web": "node scripts/build-web.mjs",
     "serve:card-intelligence": "node server/card-intelligence-api.mjs",
     "android:add": "cap add android",
