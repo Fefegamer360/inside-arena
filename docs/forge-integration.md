@@ -1,0 +1,77 @@
+# Integración de Forge — revisión inicial
+
+## Arquitectura existente
+
+La aplicación utiliza HTML, CSS y módulos JavaScript sin React ni bundler. `js/app.js` conecta navegación, cuentas Firebase, constructor de mazos, mesa y salas. `js/deckbuilder.js` guarda mazos en localStorage como entradas {card, qty}. `js/scryfall.js` normaliza cartas. `js/tabletop.js` administra la mesa y utiliza `js/rules-engine.js`, `js/combat-engine.js` y `js/oracle-effects.js`. `js/multiplayer.js` utiliza PeerJS; actualmente no hay servidor autoritativo de partidas. El servidor existente de inteligencia de cartas es independiente. La compilación web copia archivos estáticos a dist.
+
+## Opciones
+
+La documentación de ManaBrew describe un motor Rust experimental portado desde Forge y un protocolo compartido. El paquete separado @manabrew/forge-wasm ejecuta Forge compilado a WASM en un worker Node o navegador. El relay transporta mensajes y no ejecuta reglas. Se prefiere el worker Node para evitar requisitos de aislamiento del navegador y mantener el motor fuera del cliente. El paquete ofrece startMultiplayerGame y vistas por asiento. Su API es anterior a 1.0 y se debe fijar la versión.
+
+El registro npm consultado publica 0.2.0 como última versión de forge-wasm. La documentación de la rama principal menciona 0.3.0, que npm devolvió como inexistente en esta consulta. Los archivos del spike mencionados no están en el árbol clonado ni en C:/IA.
+
+## Licencias y distribución
+
+Fuentes consultadas: https://github.com/Card-Forge/forge/blob/master/LICENSE , https://github.com/witchesofthehill/manabrew , https://www.npmjs.com/package/@manabrew/forge-wasm , https://www.npmjs.com/package/@manabrew/protocol y https://docs.manabrew.app/protocol/ .
+
+Forge incluye GPLv3. El paquete WASM 0.2.0 incluye LICENSE AGPLv3 y declara AGPL-3.0-or-later. El protocolo npm declara AGPL-3.0-or-later. La API no elimina las obligaciones aplicables. La distribución de binarios requiere revisar la entrega del código fuente correspondiente y avisos. Las modificaciones de un programa AGPL accesible por red pueden activar la obligación de ofrecer su fuente correspondiente a usuarios remotos. Una implementación independiente del protocolo requiere evaluar la procedencia del código utilizado. La separación de procesos por sí sola no determina si existe una obra combinada.
+
+Antes de publicar, revisar con asesoría jurídica la combinación concreta, licencias de cada dependencia transitiva, procedencia de scripts y derechos de marcas e imágenes. Conservar avisos y preparar una oferta de código fuente correspondiente si aplica. No se ha aprobado distribución ni despliegue público. El paquete no se incluye en la compilación web estática.
+
+## Referencias técnicas
+
+https://docs.manabrew.app/protocol/
+https://docs.manabrew.app/protocol/deck/
+https://github.com/witchesofthehill/manabrew/tree/main/packages/forge-wasm
+
+## Mapa de dependencias
+
+- `index.html`, `styles/main.css` y `js/app.js` controlan la presentación y navegación.
+- `js/tabletop.js` conecta controles, estado visual, reglas locales y combate.
+- `js/deckbuilder.js` persiste mazos en localStorage y consulta `js/scryfall.js`.
+- `js/multiplayer.js` transporta estados entre pares mediante PeerJS.
+- `js/accounts.js` utiliza Firebase para cuentas y amistades. Las configuraciones y reglas de Firebase están en `js/firebase-config.js` y `firebase/`.
+- `server/card-intelligence-api.mjs` sirve el análisis experimental de cartas.
+
+## Trabajo realizado
+
+- `server/forge-deck.mjs` convierte cantidades y datos de impresión en una copia de ejecución y conserva el mazo original.
+- `server/forge-game-session.mjs` administra una instancia WASM y sus decisiones por asiento.
+- `js/forge-table-projection.js` proyecta vistas de Forge y conserva posiciones por identificador de objeto.
+- `js/forge-prompt-response.js` construye respuestas del protocolo a partir de elecciones explícitas.
+- `js/scryfall.js` conserva set y número de colección al normalizar cartas.
+- `scripts/forge-smoke.mjs` inicia una partida real, responde decisiones, juega tierras y comprueba el avance de turnos.
+- `tests/forge-adapters.test.mjs` comprueba conversión, proyección y respuestas.
+
+## Estado de compatibilidad
+
+| Área | Estado |
+| --- | --- |
+| Inicio WASM en Node, dos asientos, mulligan, jugar tierra, avance de turnos | Probado mediante smoke |
+| Conversión y proyección con fixtures | Probado |
+| Resolución de cartas no reconocidas por el archivo de Forge | Pendiente de verificación |
+| Resolución de hechizos, combate y habilidades complejas con Forge | Pendiente de pruebas específicas |
+| Conexión de la proyección y decisiones a los controles de la mesa | Pendiente |
+| Sesiones alojadas y reconexión de clientes | Pendiente |
+| Regresión visual, rendimiento concurrente y despliegue | Pendiente |
+
+La mesa sigue usando el motor anterior. Los adaptadores nuevos todavía no están conectados a la interfaz ni a las salas. El smoke se detiene al alcanzar el tercer turno y libera el worker. No certifica una partida completa ni la cobertura de cartas.
+
+## Desarrollo local
+
+Requiere Node.js 20 o posterior. Desde la raíz del repositorio
+
+```powershell
+npm ci
+node --test tests/*.test.mjs
+node scripts/forge-smoke.mjs
+node scripts/build-web.mjs
+```
+
+Para servir la interfaz existente
+
+```powershell
+python -m http.server 8080
+```
+
+La salida estática se genera en `dist/`. El worker de Forge se ejecuta en Node desde el adaptador de servidor y aún carece de un servicio de partidas conectado a la aplicación. No hay un procedimiento de despliegue de partidas Forge listo para producción.

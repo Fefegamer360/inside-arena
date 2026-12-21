@@ -13,6 +13,8 @@
   "dependencies": {
     "@capacitor/android": "9.2.0",
     "@capacitor/cli": "9.2.0",
-    "@capacitor/core": "9.2.0"
+    "@capacitor/core": "9.2.0",
+    "@manabrew/forge-wasm": "0.2.0",
+    "@manabrew/protocol": "5.13.2"
   }
 }

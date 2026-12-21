@@ -91,6 +91,8 @@ export function normalizeCard(raw) {
 
   return {
     id: raw.id,
+    set: raw.set || null,
+    collector_number: raw.collector_number || null,
     oracle_id: raw.oracle_id || null,
     layout: raw.layout || 'normal',
     name: raw.name,
