@@ -405,3 +405,12 @@ document.getElementById('btn-load-deck-table').addEventListener('click', () => {
 document.getElementById('btn-open-online').addEventListener('click', () => {
   document.querySelector('[data-tab="multiplayer"]').click();
 });
+
+if (new URLSearchParams(location.search).get('engine') === 'forge') {
+  const { attachLocalForge } = await import('./forge-local-bridge.js');
+  attachLocalForge(tabletop, (opponents) => {
+    opponentStates.clear();
+    for (const opponent of opponents) opponentStates.set(opponent.peerId, opponent);
+    renderSelectedOpponent();
+  });
+}

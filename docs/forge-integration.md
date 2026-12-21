@@ -75,3 +75,18 @@ python -m http.server 8080
 ```
 
 La salida estática se genera en `dist/`. El worker de Forge se ejecuta en Node desde el adaptador de servidor y aún carece de un servicio de partidas conectado a la aplicación. No hay un procedimiento de despliegue de partidas Forge listo para producción.
+
+## Puente local experimental
+
+Para probar Forge contra la IA desde la mesa existente
+
+```powershell
+npm ci
+node server/forge-local.mjs
+```
+
+Abrí http://127.0.0.1:8080/?engine=forge . Guardá un mazo en el constructor y cargalo en la mesa. El rival usa una copia del mismo mazo. Las acciones disponibles proceden de Forge. Se puede jugar una carta desde la mano y pasar prioridad desde los controles de la mesa. Algunas decisiones complejas utilizan el modal existente y otras siguen pendientes.
+
+Se comprobó visualmente el arranque, la mano inicial y una acción de tierra. El servidor local mantiene una sola partida compartida por las pestañas de esa instancia. No proporciona un servicio de partidas alojadas. El puente es experimental y carece de cobertura completa de prompts, imágenes de fichas, combate y regresión visual.
+
+GitHub Pages puede alojar los archivos estáticos, pero esta vía requiere el proceso Node local. El despliegue de partidas remotas y la integración de salas siguen pendientes. No hay un despliegue de producción disponible.
