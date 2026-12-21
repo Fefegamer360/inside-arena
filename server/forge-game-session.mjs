@@ -1,3 +1,4 @@
+import { prepareForgeAssets } from './forge-assets.mjs';
 import { createForgeEngine } from '@manabrew/forge-wasm';
 
 /** Owns one Forge worker for the lifetime of a game. */
@@ -7,14 +8,17 @@ export class ForgeGameSession {
     this.engine = null;
     this.pending = new Map();
     this.closed = false;
+    this.starting = false;
   }
 
   async start({ decks, playerNames, enginePlayerIndex = 0 }) {
-    if (this.engine || this.closed) throw new Error('La sesión ya se inició o cerró.');
+    if (this.engine || this.starting || this.closed) throw new Error('La sesión ya se inició o cerró.');
     if (!Array.isArray(decks) || decks.length < 2 || playerNames?.length !== decks.length) {
       throw new TypeError('Se requieren mazos y nombres para al menos dos jugadores.');
     }
-    this.engine = await createForgeEngine({
+    this.starting = true;
+    try {
+      this.engine = await createForgeEngine({
       onState: (state, slot) => this.callbacks.onState(state, slot),
       onDisplay: (event, slot) => this.callbacks.onDisplay(event, slot),
       onPrompt: (prompt, slot) => {
@@ -25,12 +29,16 @@ export class ForgeGameSession {
       onError: (error, slot) => {
         this.callbacks.onError(error, slot);
       },
-    });
-    try {
-      return await this.engine.startMultiplayerGame({ decks, playerNames, enginePlayerIndex });
+      });
+      if (this.closed) throw new Error('La sesión se cerró durante el inicio.');
+      const forgeAssets = await prepareForgeAssets(this.engine, decks);
+      return await this.engine.startMultiplayerGame({ decks, playerNames, enginePlayerIndex, forgeAssets });
     } catch (error) {
       this.close();
       throw error;
+    } finally {
+      this.starting = false;
+      if (this.closed && this.engine) { this.engine.dispose(); this.engine = null; }
     }
   }
 

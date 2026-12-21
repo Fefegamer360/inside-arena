@@ -1,3 +1,5 @@
+import { ForgeCardCatalog } from './forge-card-catalog.js';
+import { renderForgeDecision } from './forge-decision-controls.js';
 import { ForgeTableProjection } from './forge-table-projection.js';
 import { forgeResponse } from './forge-prompt-response.js';
 
@@ -7,8 +9,11 @@ export function attachLocalForge(table, onOpponents) {
   let timer;
   let lastPrompt;
   let currentPrompt;
-  let catalog = new Map();
-  const projection = new ForgeTableProjection((identity) => catalog.get(identity?.name));
+  let latestGame;
+  let catalog = new ForgeCardCatalog();
+  const labels = new Map();
+  let attackTargets = new Map();
+  const projection = new ForgeTableProjection((identity) => catalog.resolve(identity));
   async function request(path, data) {
     const response = await fetch(path, data === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -56,39 +61,8 @@ export function attachLocalForge(table, onOpponents) {
     } else if (input.type === 'chooseBoolean') {
       addButton(input.confirmLabel, { value: true });
       addButton(input.denyLabel, { value: false });
-    } else if (input.type === 'chooseNumber') {
-      const number = document.createElement('input');
-      number.type = 'number'; number.min = input.min; number.max = input.max; number.value = input.min;
-      body.appendChild(number);
-      addButton('Confirmar', () => ({ number: Number(number.value) }));
-    } else if (['chooseCards', 'mulliganPutBack', 'chooseBoardTargets'].includes(input.type)) {
-      const items = input.cards || input.candidates || [];
-      const selected = new Set();
-      for (const [index, item] of items.entries()) {
-        const label = document.createElement('label');
-        const check = document.createElement('input'); check.type = 'checkbox';
-        check.onchange = () => check.checked ? selected.add(index) : selected.delete(index);
-        label.append(check, document.createTextNode(item.identity?.name || item.id));
-        body.appendChild(label);
-      }
-      addButton('Confirmar', () => input.type === 'chooseBoardTargets'
-        ? { targets: [...selected].map(i => items[i]) }
-        : { cardIds: [...selected].map(i => items[i].id) });
-      if (input.cancellable) addButton('Cancelar', { cancel: true });
-    } else if (input.type === 'chooseAttackers' || input.type === 'chooseBlockers') {
-      const controls = [];
-      for (const item of input.attackers) {
-        const label = document.createElement('label');
-        label.textContent = item.attackerId;
-        const select = document.createElement('select');
-        select.appendChild(new Option('Sin asignar', ''));
-        const choices = input.type === 'chooseAttackers' ? item.validTargetIds : item.validBlockerIds;
-        for (const id of choices) select.appendChild(new Option(id, id));
-        label.appendChild(select); body.appendChild(label); controls.push([item, select]);
-      }
-      addButton('Confirmar', () => ({ assignments: controls.filter(([, s]) => s.value).map(([item, s]) =>
-        input.type === 'chooseAttackers' ? { attackerId: item.attackerId, targetId: s.value }
-          : { attackerId: item.attackerId, blockerId: s.value }) }));
+    } else if (renderForgeDecision(input, body, addButton, id => labels.get(id) || id)) {
+      // The decision controls use the same modal as the rest of the table.
     } else {
       body.textContent = 'Esta decisión todavía no tiene controles locales disponibles: ' + input.type;
     }
@@ -101,9 +75,16 @@ export function attachLocalForge(table, onOpponents) {
       if (view.error) table.log(view.error);
       if (view.state) {
         const game = view.state.gameView;
+        latestGame = game;
         const localId = game.players[0]?.id;
-        if (localId) {
+        const signature = JSON.stringify([game, localId]);
+        if (localId && signature !== table.forgeViewSignature) {
           const projected = projection.project(view.state, localId);
+          labels.clear();
+          for (const player of projected.players) labels.set(player.id, player.name);
+          for (const zone of projected.zones) for (const item of zone.cards) {
+            if (!item.flipped) labels.set(item.uid, item.card.name);
+          }
           const own = projected.battlefield.filter(c => c.controllerId === localId);
           Object.assign(table.state, {
             life: projected.life, counters: projected.counters, hand: projected.hand,
@@ -122,12 +103,22 @@ export function attachLocalForge(table, onOpponents) {
             turnNumber: projected.turnNumber,
           }));
           onOpponents(opponents);
-          const signature = JSON.stringify([game, localId]);
-          if (signature !== table.forgeViewSignature) {
-            table.forgeViewSignature = signature;
-            table.render();
-          }
+          table.forgeViewSignature = signature;
+          table.render();
         }
+      }
+      if (view.state?.gameView?.gameOver) {
+        const winner = view.state.gameView.players.find(p => p.id === view.state.gameView.winnerId);
+        await request('/forge/stop', {});
+        generation = null;
+        currentPrompt = null;
+        table.state.gameStarted = false;
+        table.state.deckLoaded = false;
+        table.render();
+        title.textContent = 'Partida terminada';
+        body.textContent = winner ? 'Ganador: ' + winner.name : 'La partida terminó en empate.';
+        overlay.classList.remove('hidden');
+        return;
       }
       currentPrompt = view.prompt;
       if (view.prompt?.input?.type === 'chooseAction' && view.prompt.input.actions.length === 0) {
@@ -140,6 +131,14 @@ export function attachLocalForge(table, onOpponents) {
         else if (view.prompt.input.type === 'chooseAction') {
           overlay.classList.add('hidden');
           table.render();
+        } else if (view.prompt.input.type === 'chooseAttackers') {
+          attackTargets = new Map(view.prompt.input.attackers.filter(a => a.mustAttack && a.validTargetIds.length)
+            .map(a => [a.attackerId, a.validTargetIds[0]]));
+          overlay.classList.add('hidden');
+          table.render();
+        } else if (view.prompt.input.type === 'chooseBlockers') {
+          overlay.classList.add('hidden');
+          table.render();
         } else showPrompt(view.prompt);
       }
     } catch (error) { table.log(error.message); }
@@ -149,7 +148,10 @@ export function attachLocalForge(table, onOpponents) {
   table.loadDeck = async (deck) => {
     if (!deck) return;
     clearTimeout(timer);
-    catalog = new Map(deck.cards.map(({ card }) => [card.name, card]));
+    projection.positions.clear();
+    table.forgeViewSignature = null;
+    latestGame = null;
+    catalog = new ForgeCardCatalog(deck.cards.map(({ card }) => card));
     try {
       const result = await request('/forge/start', { deck });
       generation = result.generation;
@@ -165,20 +167,54 @@ export function attachLocalForge(table, onOpponents) {
     table[method] = () => {};
   }
 
+  table.renderCombatControls = () => {
+    const controls = document.getElementById('combat-controls');
+    const status = document.getElementById('combat-status');
+    const actions = document.getElementById('combat-actions');
+    if (!controls || !status || !actions) return;
+    const type = currentPrompt?.input?.type;
+    const visible = type === 'chooseAttackers' || type === 'chooseBlockers';
+    controls.classList.toggle('hidden', !visible);
+    actions.replaceChildren();
+    if (!visible) return;
+    status.textContent = type === 'chooseAttackers'
+      ? 'Selecciona atacantes en tu campo y confirma.' : 'Elige las bloqueadoras.';
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn-sm';
+    button.dataset.combatAction = type === 'chooseAttackers' ? 'confirm-attackers' : 'declare-blockers';
+    button.textContent = type === 'chooseAttackers' ? 'Confirmar atacantes' : 'Declarar bloqueadores';
+    actions.appendChild(button);
+  };
   const originalRender = table.render.bind(table);
   table.render = () => {
+    for (const permanent of table.state.battlefield) {
+      permanent.attackSelected = currentPrompt?.input?.type === 'chooseAttackers' && attackTargets.has(permanent.uid);
+    }
     originalRender();
+    document.querySelectorAll('#battlefield .bf-card').forEach((element, index) => {
+      element.dataset.forgeObjectId = table.state.battlefield[index]?.uid || '';
+    });
     const controls = document.getElementById('priority-controls');
     const status = document.getElementById('priority-status');
     const pass = document.getElementById('btn-pass-priority');
     if (!controls || !status || !pass) return;
     const priority = currentPrompt?.input?.type === 'chooseAction';
-    controls.classList.toggle('hidden', !priority);
+    const stack = latestGame?.stack || [];
+    controls.classList.toggle('hidden', !priority && !stack.length);
+    pass.hidden = !priority;
+    const list = document.getElementById('stack-items');
+    if (list) {
+      list.replaceChildren();
+      for (const spell of [...stack].reverse()) {
+        const item = document.createElement('li');
+        item.textContent = spell.identity?.name || spell.sourceAbilityText || spell.text || 'Habilidad';
+        list.appendChild(item);
+      }
+    }
     if (priority) {
       status.textContent = 'Tienes prioridad. Juega una carta o pasa.';
-      pass.hidden = false;
       pass.disabled = false;
-    }
+    } else status.textContent = 'Pila';
   };
   function sendAction(action) {
     if (!currentPrompt || !action) return;
@@ -193,6 +229,54 @@ export function attachLocalForge(table, onOpponents) {
   table.playFromHand = (uid) => selectAction(uid);
   table.togglePermanentTap = (permanent) => selectAction(permanent.uid);
   table.activatePermanentAbility = (permanent) => selectAction(permanent.uid);
+  function toggleAttacker(id) {
+    if (currentPrompt?.input?.type !== 'chooseAttackers') return;
+    const option = currentPrompt.input.attackers.find(a => a.attackerId === id);
+    if (!option?.validTargetIds.length) return;
+    if (attackTargets.has(id)) {
+      if (option.mustAttack) return;
+      attackTargets.delete(id);
+      table.render();
+      return;
+    }
+    if (option.validTargetIds.length === 1) {
+      attackTargets.set(id, option.validTargetIds[0]);
+      table.render();
+      return;
+    }
+    title.textContent = 'Elige objetivo del ataque';
+    body.replaceChildren();
+    for (const target of option.validTargetIds) {
+      const button = document.createElement('button');
+      button.className = 'btn-sm'; button.textContent = labels.get(target) || target;
+      button.onclick = () => {
+        attackTargets.set(id, target);
+        overlay.classList.add('hidden');
+        table.render();
+      };
+      body.appendChild(button);
+    }
+    overlay.classList.remove('hidden');
+  }
+  document.getElementById('battlefield')?.addEventListener('click', event => {
+    if (currentPrompt?.input?.type !== 'chooseAttackers') return;
+    const id = event.target.closest('.bf-card')?.dataset.forgeObjectId;
+    if (!id) return;
+    event.stopPropagation();
+    toggleAttacker(id);
+  }, true);
+  table.handleContextAction = action => {
+    if (action === 'attack') toggleAttacker(table.contextTargetUid);
+    else if (action === 'activate') selectAction(table.contextTargetUid);
+  };
+  table.confirmAttackers = () => {
+    if (currentPrompt?.input?.type !== 'chooseAttackers') return;
+    const assignments = [...attackTargets].map(([attackerId, targetId]) => ({ attackerId, targetId }));
+    respond(currentPrompt, { assignments }).catch(error => table.log(error.message));
+  };
+  table.showBlockerSelection = () => {
+    if (currentPrompt?.input?.type === 'chooseBlockers') showPrompt(currentPrompt);
+  };
   table.passPriority = () => {
     if (currentPrompt?.input?.type === 'chooseAction') {
       respond(currentPrompt, {}).catch(error => table.log(error.message));

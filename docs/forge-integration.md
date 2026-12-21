@@ -47,15 +47,33 @@ https://github.com/witchesofthehill/manabrew/tree/main/packages/forge-wasm
 
 | Área | Estado |
 | --- | --- |
-| Inicio WASM en Node, dos asientos, mulligan, jugar tierra, avance de turnos | Probado mediante smoke |
-| Conversión y proyección con fixtures | Probado |
-| Resolución de cartas no reconocidas por el archivo de Forge | Pendiente de verificación |
-| Resolución de hechizos, combate y habilidades complejas con Forge | Pendiente de pruebas específicas |
-| Conexión de la proyección y decisiones a los controles de la mesa | Pendiente |
-| Sesiones alojadas y reconexión de clientes | Pendiente |
-| Regresión visual, rendimiento concurrente y despliegue | Pendiente |
+| Inicio WASM en Node, dos y cuatro asientos | Probado con partidas automatizadas hasta su final |
+| Mulligan, tierras, pila, objetivos, pago, ataques, bloqueos y daño | Probado en partidas automatizadas |
+| Scripts de cartas ausentes | Comprobación del conjunto de scripts seleccionado por Forge |
+| Identidad de impresión | Pruebas de resolución por set y número; ambigüedades por nombre quedan sin resolver |
+| Habilidades y efectos complejos | Pruebas exploratorias parciales |
+| Mesa visual | Inicio, mano y juego de tierra comprobados en navegador |
+| Controles de combate y decisiones complejas | Implementados parcialmente; falta regresión visual exhaustiva |
+| Salas alojadas, reconexión y despliegue en Pages | Pendiente |
+| Rendimiento concurrente | Medición local de dos sesiones |
 
-La mesa sigue usando el motor anterior. Los adaptadores nuevos todavía no están conectados a la interfaz ni a las salas. El smoke se detiene al alcanzar el tercer turno y libera el worker. No certifica una partida completa ni la cobertura de cartas.
+Las pruebas de partidas utilizan robos aleatorios. La aparición de una palabra clave en la vista confirma su presencia y no certifica cada interacción de reglas. Una ejecución inicial de cuatro jugadores superó el límite de 180 segundos. La ejecución ampliada terminó correctamente.
+
+## Pruebas reales y mediciones
+
+```powershell
+node --test tests/*.test.mjs
+node scripts/forge-smoke.mjs
+node scripts/forge-gameplay-test.mjs
+node scripts/forge-gameplay-test.mjs --four
+node scripts/forge-keywords-test.mjs
+node scripts/forge-mechanics-test.mjs
+node scripts/forge-benchmark.mjs
+```
+
+La partida de cuatro asientos terminó en el turno 100 en una ejecución. Las pruebas de palabras clave observaron vuelo, vigilancia, toque mortal, vínculo vital, dañar primero, dañar dos veces, indestructible y protección contra rojo. Otra partida observó antimaleficio y una ficha de trasgo. Estos resultados describen las cartas observadas, no verificaciones independientes de cada efecto.
+
+En este equipo, dos sesiones simultáneas alcanzaron el turno 3 en unos 4,1 segundos. El incremento de RSS del proceso fue de aproximadamente 1.016 MiB y el consumo acumulado de CPU fue de 10,3 segundos. Los tiempos de respuesta del script miden la construcción y entrega local de la respuesta, sin tráfico de red. El tamaño de estados registrado es JSON serializado en memoria. Las cifras incluyen la inicialización y no representan una capacidad garantizada de producción.
 
 ## Desarrollo local
 

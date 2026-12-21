@@ -1,3 +1,4 @@
+import { prepareForgeAssets } from './forge-assets.mjs';
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -40,12 +41,20 @@ const server = createServer(async (req, res) => {
       const converted = toForgeDeck(deck).forge;
       close();
       const current = generation;
-      engine = await createForgeEngine({
+      const created = await createForgeEngine({
         onState(value) { if (current === generation) state = value; },
         onPrompt(value) { if (current === generation) prompt = value; },
         onError(value) { if (current === generation) error = value.message || String(value); },
       });
-      await engine.startGame({ deck: converted, opponentDecks: [converted] });
+      if (current !== generation) { created.dispose(); throw new Error('Inicio reemplazado.'); }
+      engine = created;
+      try {
+        const forgeAssets = await prepareForgeAssets(created, [converted]);
+        await created.startGame({ deck: converted, opponentDecks: [converted], forgeAssets });
+      } catch (cause) {
+        if (current === generation) close();
+        throw cause;
+      }
       return send(res, 200, { generation: current });
     }
     if (url.pathname === '/forge/view' && req.method === 'GET') {
