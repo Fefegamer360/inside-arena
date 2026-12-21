@@ -16,6 +16,10 @@ export class ForgeCardCatalog {
     }
   }
 
+  isAmbiguous(name) {
+    return (this.names.get(this.normalize(name))?.size || 0) > 1;
+  }
+
   resolve(identity) {
     if (!identity) return null;
     const normalize = this.normalize;

@@ -108,3 +108,45 @@ Abrí http://127.0.0.1:8080/?engine=forge . Guardá un mazo en el constructor y 
 Se comprobó visualmente el arranque, la mano inicial y una acción de tierra. El servidor local mantiene una sola partida compartida por las pestañas de esa instancia. No proporciona un servicio de partidas alojadas. El puente es experimental y carece de cobertura completa de prompts, imágenes de fichas, combate y regresión visual.
 
 GitHub Pages puede alojar los archivos estáticos, pero esta vía requiere el proceso Node local. El despliegue de partidas remotas y la integración de salas siguen pendientes. No hay un despliegue de producción disponible.
+
+
+## Partida local con varios jugadores
+
+El modo local permite compartir una computadora entre dos a cuatro jugadores.
+Iniciá el servidor con `node server/forge-local.mjs` y abrí
+`http://127.0.0.1:8080/?engine=forge&mode=hotseat`. Guardá los mazos,
+cargá uno desde la mesa y elegí el mazo de cada participante. La pantalla
+de cambio de jugador indica cuándo pasar la computadora. Para jugar contra
+la IA, usá `http://127.0.0.1:8080/?engine=forge`.
+
+`server/forge-match.mjs` mantiene las vistas y decisiones de cada asiento
+sobre una instancia del motor. La versión local admite una partida por
+proceso. Al recargar la página se recupera la sesión mientras el proceso
+siga en ejecución. Reiniciar el proceso termina la partida. Para cambiar
+el puerto, definí `PORT` antes de iniciar Node. Se utilizan 20 vidas
+iniciales. En una prueba, el motor WASM 0.2.0 no aplicó 25 vidas.
+
+## Comprobaciones locales adicionales
+
+```powershell
+node scripts/forge-local-smoke.mjs
+node scripts/forge-match-smoke.mjs
+node scripts/forge-match-smoke.mjs --four
+node scripts/forge-hotseat-smoke.mjs
+node scripts/forge-hotseat-smoke.mjs --four
+npm run build:web
+```
+
+Las pruebas de partida local ejercitan decisiones reales y avance de turnos.
+La prueba de recuperación consulta la misma sesión después de volver a
+solicitar su estado. Las pruebas automatizadas no sustituyen una regresión
+visual completa ni certifican todas las interacciones de cartas.
+
+## Alcance de publicación
+
+GitHub Pages sirve la interfaz estática. El motor Node requiere un proceso
+independiente y no se ejecuta dentro de Pages. El modo local se usa abriendo
+la dirección de Node indicada arriba. Las salas remotas de Forge, la
+recuperación tras reiniciar el servidor, la cobertura completa de decisiones
+y la preparación de producción siguen pendientes. La rama de integración
+se mantiene separada de la versión principal.

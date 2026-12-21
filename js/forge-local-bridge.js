@@ -1,19 +1,51 @@
+import { fetchCardByName, searchScryfall } from './scryfall.js?v=rules-engine-1';
 import { ForgeCardCatalog } from './forge-card-catalog.js';
 import { renderForgeDecision } from './forge-decision-controls.js';
 import { ForgeTableProjection } from './forge-table-projection.js';
 import { forgeResponse } from './forge-prompt-response.js';
 
 /** Experimental local bridge. All game decisions are supplied by Forge. */
-export function attachLocalForge(table, onOpponents) {
+export function attachLocalForge(table, onOpponents, getDecks = () => []) {
   let generation = null;
   let timer;
   let lastPrompt;
   let currentPrompt;
   let latestGame;
+  let seat = 0;
+  let seatCount = 1;
+  let catalogSeat = 0;
+  let handingOff = false;
+  const hotseat = new URLSearchParams(location.search).get('mode') === 'hotseat';
   let catalog = new ForgeCardCatalog();
+  const extraCards = new Map();
+  const attemptedNames = new Set();
+  let lookupQueue = Promise.resolve();
+  function resolveCard(identity) {
+    const original = catalog.resolve(identity);
+    if (original) return original;
+    const name = identity?.name;
+    if (!name || catalog.isAmbiguous(name)) return null;
+    if (extraCards.has(name)) return extraCards.get(name);
+    if (!attemptedNames.has(name)) {
+      attemptedNames.add(name);
+      lookupQueue = lookupQueue.then(async () => {
+        let card = await fetchCardByName(name, { exact: true });
+        if (!card && identity.isToken) {
+          const tokenName = name.replace(/ token$/i, '');
+          const matches = await searchScryfall('t:token name:"' + tokenName.replace(/["\\]/g, '') + '"');
+          card = matches.find(item => item.name.toLowerCase() === tokenName.toLowerCase()) || null;
+        }
+        if (card) {
+          extraCards.set(name, card);
+          table.forgeViewSignature = null;
+        }
+      }).catch(() => {}).then(() => new Promise(resolve => setTimeout(resolve, 150)));
+    }
+    return null;
+  }
   const labels = new Map();
   let attackTargets = new Map();
-  const projection = new ForgeTableProjection((identity) => catalog.resolve(identity));
+  const projection = new ForgeTableProjection(resolveCard);
   async function request(path, data) {
     const response = await fetch(path, data === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -26,7 +58,7 @@ export function attachLocalForge(table, onOpponents) {
   const title = document.getElementById('modal-title');
   const body = document.getElementById('modal-body');
   async function respond(prompt, choice) {
-    await request('/forge/respond', { generation, promptId: prompt.promptId, action: forgeResponse(prompt.input, choice) });
+    await request('/forge/respond', { generation, seat, promptId: prompt.promptId, action: forgeResponse(prompt.input, choice) });
     overlay.classList.add('hidden');
   }
   function showPrompt(prompt) {
@@ -70,13 +102,44 @@ export function attachLocalForge(table, onOpponents) {
   }
   async function poll() {
     try {
-      const view = await request('/forge/view');
+      const view = await request('/forge/view?seat=' + seat);
       if (generation !== view.generation) return;
+      seatCount = view.seatCount || 1;
+      if (seatCount > 1 && (!view.prompt || view.prompt.input?.type === 'gameOver') && view.waitingSeats?.length && !handingOff) {
+        const next = view.waitingSeats[0];
+        if (next !== seat) {
+          handingOff = true;
+          currentPrompt = null;
+          table.state.hand = [];
+          table.render();
+          title.textContent = 'Cambio de jugador';
+          body.replaceChildren();
+          const button = document.createElement('button');
+          button.className = 'btn-sm';
+          button.textContent = 'Continuar como jugador ' + (next + 1);
+          button.onclick = () => {
+            seat = next;
+            handingOff = false;
+            lastPrompt = undefined;
+            table.forgeViewSignature = null;
+            projection.positions.clear();
+            overlay.classList.add('hidden');
+          };
+          body.appendChild(button);
+          overlay.classList.remove('hidden');
+        }
+      }
+      if (handingOff) return;
+      if (view.sourceDeck && seatCount > 1 && catalogSeat !== seat) {
+        catalog = new ForgeCardCatalog(view.sourceDeck.cards.map(({ card }) => card));
+        catalogSeat = seat;
+        table.forgeViewSignature = null;
+      }
       if (view.error) table.log(view.error);
       if (view.state) {
         const game = view.state.gameView;
         latestGame = game;
-        const localId = game.players[0]?.id;
+        const localId = seatCount > 1 ? game.players.find(p => p.id === 'player-' + seat)?.id : game.players[0]?.id;
         const signature = JSON.stringify([game, localId]);
         if (localId && signature !== table.forgeViewSignature) {
           const projected = projection.project(view.state, localId);
@@ -145,20 +208,84 @@ export function attachLocalForge(table, onOpponents) {
     finally { if (generation !== null) timer = setTimeout(poll, 350); }
   }
 
+  function chooseSeats(firstDeck) {
+    return new Promise(resolve => {
+      const decks = getDecks();
+      const selections = [];
+      const closeButton = document.getElementById('modal-close');
+      const finish = value => {
+        closeButton.removeEventListener('click', cancelSelection, true);
+        overlay.removeEventListener('click', cancelOutside, true);
+        document.removeEventListener('keydown', cancelOnEscape, true);
+        overlay.classList.add('hidden');
+        resolve(value);
+      };
+      const cancelSelection = () => finish(null);
+      const cancelOutside = event => { if (event.target === overlay) cancelSelection(); };
+      const cancelOnEscape = event => { if (event.key === 'Escape') cancelSelection(); };
+      closeButton.addEventListener('click', cancelSelection, true);
+      overlay.addEventListener('click', cancelOutside, true);
+      document.addEventListener('keydown', cancelOnEscape, true);
+      title.textContent = 'Preparar partida local';
+      body.replaceChildren();
+      const count = document.createElement('select');
+      for (const n of [2, 3, 4]) count.appendChild(new Option(n + ' jugadores', n));
+      body.appendChild(count);
+      const rows = document.createElement('div');
+      body.appendChild(rows);
+      function draw() {
+        rows.replaceChildren(); selections.length = 0;
+        for (let i = 0; i < Number(count.value); i++) {
+          const label = document.createElement('label');
+          label.textContent = 'Jugador ' + (i + 1) + ' ';
+          const select = document.createElement('select');
+          for (const deck of decks) select.appendChild(new Option(deck.name, deck.id));
+          select.value = firstDeck.id;
+          label.appendChild(select); rows.appendChild(label); selections.push(select);
+        }
+      }
+      count.onchange = draw; draw();
+      const start = document.createElement('button');
+      start.className = 'btn-sm'; start.textContent = 'Iniciar partida';
+      start.onclick = () => {
+        const chosen = selections.map(select => decks.find(deck => String(deck.id) === select.value));
+        if (chosen.some(deck => !deck)) return;
+        finish(chosen);
+      };
+      const cancel = document.createElement('button');
+      cancel.className = 'btn-sm'; cancel.textContent = 'Cancelar';
+      cancel.onclick = cancelSelection;
+      body.append(start, cancel);
+      overlay.classList.remove('hidden');
+    });
+  }
+
   table.loadDeck = async (deck) => {
     if (!deck) return;
+    const selected = hotseat ? await chooseSeats(deck) : null;
+    if (hotseat && !selected) return;
+    seat = 0;
+    catalogSeat = 0;
+    handingOff = false;
     clearTimeout(timer);
     projection.positions.clear();
     table.forgeViewSignature = null;
     latestGame = null;
     catalog = new ForgeCardCatalog(deck.cards.map(({ card }) => card));
     try {
-      const result = await request('/forge/start', { deck });
+      const result = await request('/forge/start', selected
+        ? { decks: selected, playerNames: selected.map((_, i) => 'Jugador ' + (i + 1)), startingLife: table.state.startingLife }
+        : { deck, startingLife: table.state.startingLife });
       generation = result.generation;
       lastPrompt = undefined;
       table.state.deckLoaded = true;
       poll();
-    } catch (error) { table.log(error.message); }
+    } catch (error) {
+      table.log(error.message);
+      title.textContent = 'No se pudo iniciar la partida';
+      body.textContent = error.message;
+      overlay.classList.remove('hidden');
+    }
   };
   // The local Forge prompt owns game actions while this mode is enabled.
   for (const method of ['drawCards', 'mulligan', 'keepOpeningHand', 'endTurn', 'passPriority',
@@ -185,6 +312,36 @@ export function attachLocalForge(table, onOpponents) {
     button.textContent = type === 'chooseAttackers' ? 'Confirmar atacantes' : 'Declarar bloqueadores';
     actions.appendChild(button);
   };
+  const originalOpenZone = table.openZoneModal.bind(table);
+  table.openZoneModal = (titleText, zoneKey) => {
+    if (generation === null) return originalOpenZone(titleText, zoneKey);
+    title.textContent = titleText + ' (' + table.state[zoneKey].length + ')';
+    body.replaceChildren();
+    if (zoneKey === 'library') {
+      body.textContent = 'Forge mostrará las cartas de la biblioteca cuando una decisión lo requiera.';
+    } else {
+      const grid = document.createElement('div');
+      grid.style.display = 'grid';
+      grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(120px, 1fr))';
+      grid.style.gap = '0.5rem';
+      for (const item of [...table.state[zoneKey]].reverse()) {
+        const button = document.createElement('button');
+        button.className = 'sf-card';
+        button.textContent = item.card.name;
+        if (item.card.image) {
+          const image = document.createElement('img');
+          image.src = item.card.image; image.alt = item.card.name;
+          button.replaceChildren(image);
+        }
+        button.onclick = () => table.showCardDetail(item.card);
+        grid.appendChild(button);
+      }
+      body.appendChild(grid);
+    }
+    overlay.classList.remove('hidden');
+  };
+  table.requireTurn = () => false;
+
   const originalRender = table.render.bind(table);
   table.render = () => {
     for (const permanent of table.state.battlefield) {
@@ -277,6 +434,20 @@ export function attachLocalForge(table, onOpponents) {
   table.showBlockerSelection = () => {
     if (currentPrompt?.input?.type === 'chooseBlockers') showPrompt(currentPrompt);
   };
+  async function resume() {
+    try {
+      const view = await request('/forge/view');
+      if (generation !== null || !view.state || !view.sourceDeck) return;
+      catalog = new ForgeCardCatalog(view.sourceDeck.cards.map(({ card }) => card));
+      seatCount = view.seatCount || 1;
+      generation = view.generation;
+      table.forgeViewSignature = null;
+      poll();
+    } catch {
+      // The standard static site can also load this module without a local session.
+    }
+  }
+  resume();
   table.passPriority = () => {
     if (currentPrompt?.input?.type === 'chooseAction') {
       respond(currentPrompt, {}).catch(error => table.log(error.message));

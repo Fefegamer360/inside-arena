@@ -412,5 +412,5 @@ if (new URLSearchParams(location.search).get('engine') === 'forge') {
     opponentStates.clear();
     for (const opponent of opponents) opponentStates.set(opponent.peerId, opponent);
     renderSelectedOpponent();
-  });
+  }, () => Object.values(deckBuilder.decks));
 }

@@ -31,7 +31,8 @@ test('mantiene posición por objeto y representa cartas ocultas sin identidad', 
   const second = projection.project(update, 'p');
   assert.equal(first.life, 17);
   assert.deepEqual(first.battlefield[0], second.battlefield[0]);
-  assert.deepEqual(first.hand[0].card, { name: 'Carta boca abajo' });
+  assert.equal(first.hand[0].card.name, 'Carta boca abajo');
+  assert.ok(first.hand[0].card.backImage);
 });
 
 test('codifica decisiones sin calcular reglas', () => {
